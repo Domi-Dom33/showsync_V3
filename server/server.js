@@ -202,6 +202,8 @@ function startTest(now) {
 function stopTest() {
   if (db.rt.paused && db.rt.pausedFor === 'test') { db.rt.paused = false; db.rt.pausedAt = null; db.rt.pausedFor = null; }
   test = null;
+  // Sortie du show test : le show réel repart proprement, au premier top (rien de consommé par le test).
+  resetRuntime();
 }
 
 function tick() {
