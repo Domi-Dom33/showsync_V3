@@ -97,7 +97,7 @@ function newRuntime() {
   return { startMs: null, shift: {}, fired: {}, skipped: {}, done: {}, standby: {}, missing: {}, checked: {}, delays: [], launched: null, hold: null, chronoStart: null, paused: false, pausedAt: null, pausedFor: null, mode: 'auto', run: 'live' };
 }
 
-let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true }, rt: newRuntime() };
+let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true, showDay: true }, rt: newRuntime() };
 let test = null; // { anchor, fired, launched, done, standby, lastFireAt }
 let lastSync = null; // { at, by }
 
@@ -116,6 +116,7 @@ function anchorShow() {
   db.rt.startMs = zonedToMs(validDate(s.date) ? s.date : todayIn(tz), validHM(s.start) ? s.start : '20:00', tz);
 }
 function markPassed() {
+  if (!db.settings.showDay) return; // pas le jour du show : rien n'est marqué passé tout seul
   const now = Date.now();
   for (const t of buildTops()) if (!db.rt.fired[t.id] && t.target < now - SKIP_LATE_MS) db.rt.skipped[t.id] = now;
 }
@@ -224,6 +225,7 @@ function tick() {
     if (mine.every((top) => test.fired[top.id]) && (!test.lastFireAt || now - test.lastFireAt > 10000)) { stopTest(); changed(); }
     return;
   }
+  if (!db.settings.showDay) return; // pas le jour du show : aucun top ne part seul, tout se lance à la main
   if (rt.run !== 'live' || rt.hold) return;
   const nxt = nextTop(tops);
   if (!nxt) return;
@@ -470,7 +472,7 @@ function act(action, a, from) {
       break;
     }
     case 'deleteTop': { const s = cur(); s.prog = s.prog.filter((p) => p.id !== a.id); break; }
-    case 'setting': if (['showReal', 'boucans', 'requireStandby'].includes(a.key)) db.settings[a.key] = !!a.value; break;
+    case 'setting': if (['showReal', 'boucans', 'requireStandby', 'showDay'].includes(a.key)) db.settings[a.key] = !!a.value; break;
     /* --- Opérateur --- */
     case 'standby': {
       const t = byId(a.topId);
