@@ -401,10 +401,16 @@ function act(action, a, from) {
       break;
     }
     case 'launch': {
-      if (test) return { ok: false, msg: 'Show test en cours' };
       if (rt.paused) setPaused(false, now), (tops = buildTops());
       const t = byId(a.topId);
       if (!t) return { ok: false, msg: 'Top introuvable' };
+      if (test) {
+        // « Lancer ce top » pendant le show test : tout ce qui est au-dessus est considéré déjà passé.
+        if (t.pre) return { ok: false, msg: 'Top avant-show ignoré pendant le test' };
+        for (const x of tops) if (!x.pre && x.index < t.index && !test.fired[x.id]) test.fired[x.id] = now;
+        test.fired[t.id] = now; test.launched = { id: t.id, at: now }; test.lastFireAt = now;
+        break;
+      }
       if (rt.fired[t.id]) { delete rt.fired[t.id]; }
       delete rt.skipped[t.id];
       launchTop(tops, t, now);
