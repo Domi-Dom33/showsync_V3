@@ -97,7 +97,7 @@ function newRuntime() {
   return { startMs: null, shift: {}, fired: {}, skipped: {}, done: {}, standby: {}, missing: {}, checked: {}, delays: [], launched: null, hold: null, chronoStart: null, paused: false, pausedAt: null, pausedFor: null, mode: 'auto', run: 'live' };
 }
 
-let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true, showDay: true }, rt: newRuntime() };
+let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true, showDay: true, manualStart: false }, rt: newRuntime() };
 let test = null; // { anchor, fired, launched, done, standby, lastFireAt }
 let lastSync = null; // { at, by }
 
@@ -117,6 +117,7 @@ function anchorShow() {
 }
 function markPassed() {
   if (!db.settings.showDay) return; // pas le jour du show : rien n'est marqué passé tout seul
+  if (db.settings.manualStart && !db.rt.chronoStart) return; // départ manuel : rien n'est marqué passé avant le départ réel
   const now = Date.now();
   for (const t of buildTops()) if (!db.rt.fired[t.id] && t.target < now - SKIP_LATE_MS) db.rt.skipped[t.id] = now;
 }
@@ -226,6 +227,7 @@ function tick() {
     return;
   }
   if (!db.settings.showDay) return; // pas le jour du show : aucun top ne part seul, tout se lance à la main
+  if (db.settings.manualStart && !rt.chronoStart) return; // départ manuel : rien ne part seul avant que le Chef lance le 1er top
   if (rt.run !== 'live' || rt.hold) return;
   const nxt = nextTop(tops);
   if (!nxt) return;
@@ -472,7 +474,7 @@ function act(action, a, from) {
       break;
     }
     case 'deleteTop': { const s = cur(); s.prog = s.prog.filter((p) => p.id !== a.id); break; }
-    case 'setting': if (['showReal', 'boucans', 'requireStandby', 'showDay'].includes(a.key)) db.settings[a.key] = !!a.value; break;
+    case 'setting': if (['showReal', 'boucans', 'requireStandby', 'showDay', 'manualStart'].includes(a.key)) db.settings[a.key] = !!a.value; break;
     /* --- Opérateur --- */
     case 'standby': {
       const t = byId(a.topId);
