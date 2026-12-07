@@ -204,10 +204,8 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               )}
             </div>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : à T-10, si un poste concerné n'a pas donné son standby, le Chef reprend la main. Décoché : les tops partent sans vérification."><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> ⏺ Standby obligatoire</label>
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : les tops partent seuls à l'heure prévue. Décoché : tout se lance à la main."><input type="checkbox" checked={st.settings.showDay} onChange={(e) => run("setting", { key: "showDay", value: e.target.checked })} /> 🎬 Jour du show</label>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : le show ne part pas seul à l'heure prévue. Tu lances le 1er top à la main (à l'heure voulue, même en retard), tout le show se cale dessus et les tops suivants repartent en AUTO. Décoché : comportement normal du jour J."><input type="checkbox" checked={st.settings.manualStart} onChange={(e) => run("setting", { key: "manualStart", value: e.target.checked })} /> 🕐 Départ manuel</label>
 
-              <button onClick={() => run("test")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${test ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{test ? "🔴 SHOW TEST EN COURS - ARRÊTER" : "🧪 LANCER SHOW TEST"}</button>
               <button onClick={() => run("testReal")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${st.testReal ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{st.testReal ? "🔴 TEST TEMPS RÉELS - ARRÊTER" : "⏱️ TEST AUX TEMPS RÉELS"}</button>
             </div>
             <div className="ml-auto flex flex-nowrap items-center gap-2">
@@ -238,13 +236,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-red-50 text-[var(--accent)] text-xs font-bold shrink-0"><Radio size={14} /> Silence radio</span>
               <span className="text-xs text-white/70 [overflow-wrap:anywhere]">Coulisses · micros coupés sauf régie</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-              <button onClick={() => run("pause")} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-bold ${st.paused ? "bg-amber-400 text-black" : "bg-white text-[#111827]"}`}>{st.paused ? <Play size={14} /> : <Pause size={14} />} {st.paused ? "Reprendre" : "Pause"}</button>
-              <button onClick={() => run("reset")} className="inline-flex items-center gap-1.5 bg-white/10 border border-white/25 px-3 py-2 rounded-full text-xs font-bold" title="Remet à zéro les tops déjà validés (standby, lancés, passés)">↻ Reset</button>
-              <button onClick={() => run("setting", { key: "showReal", value: !st.settings.showReal })} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-bold border ${st.settings.showReal ? "bg-white text-[#111827] border-white" : "bg-emerald-500 text-white border-emerald-500"}`}><Clock3 size={14} /> {st.settings.showReal ? "Vraies heures" : "Heures test"}</button>
-              <button onClick={() => run("setting", { key: "boucans", value: !st.settings.boucans })} className={`px-3 py-2 rounded-full text-xs font-bold border ${st.settings.boucans ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white/10 text-white border-white/25"}`}>Boucans 2026</button>
-              <span className="text-[11px] text-white/70 font-semibold">{st.paused ? "⏸ Chronos figés" : st.run === "stopped" ? "Arrêté — bouton unique pour repartir" : held ? "⏸ T-10 — en attente du Chef" : launchedTop && st.fired[launchedTop.id] ? `Dernier top : ${launchedTop.title}` : "En attente du premier top"}</span>
             </div>
           </div>
         </div>
