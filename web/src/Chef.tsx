@@ -200,6 +200,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                     ); })}
                   </div>
                   <label className="mt-3 flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> Standby obligatoire (sinon le Chef reprend la main à T-10)</label>
+                  <label className="mt-3 flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={st.settings.showDay} onChange={(e) => run("setting", { key: "showDay", value: e.target.checked })} /> 🎬 C'est la journée du show (les tops partent seuls à l'heure prévue)</label>
                   <button onClick={() => run("sync", {}, "📡 Synchro envoyée à tout le monde")} className="mt-3 w-full px-3 py-3 rounded-xl text-sm font-black bg-[var(--accent)] text-white">🔄 SYNC — SYNCHRONISER TOUT LE MONDE</button>
                   <p className="mt-2 text-xs text-[var(--muted)]">Heure donnée par le serveur — jamais celle du téléphone. Le show tourne sur le serveur : Chef et Opérateurs affichent la même heure, en local comme en 4G.</p>
                 </div>
