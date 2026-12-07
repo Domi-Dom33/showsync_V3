@@ -436,7 +436,7 @@ function act(action, a, from) {
       rt.launched = null; rt.hold = null; rt.run = 'stopped';
       break;
     }
-    case 'test': if (test) stopTest(); else startTest(now); break;
+    case 'test': if (test) stopTest(); else startTestReal(now); break;
     case 'testReal': if (test && test.real) stopTest(); else startTestReal(now); break;
     case 'sync': {
       lastSync = { at: now };
