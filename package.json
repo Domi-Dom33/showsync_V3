@@ -1,0 +1,8 @@
+{
+  "name": "showsync",
+  "version": "5.1.0",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js"
+  }
+}
