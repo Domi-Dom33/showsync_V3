@@ -159,7 +159,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
       {/* ================= BANDEAU FIXE HAUT — CHEF UNIQUEMENT ================= */}
       <div ref={hdrRef} style={{ top: "var(--safe-area-inset-top)" }} className="sticky z-40 border-b border-[var(--line)] bg-white/95 backdrop-blur">
         <header>
-          <div className="mx-auto max-w-[1500px] px-3 sm:px-5 py-3 flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="mx-auto w-full px-3 sm:px-5 py-3 flex flex-wrap items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 shrink-0 rounded-[10px] bg-[var(--accent)] text-white grid place-items-center font-black text-lg">S</div>
               <div className="min-w-0">
@@ -226,7 +226,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
         </header>
         {/* BANDEAU AVANT LE SHOW — pleine largeur, ne défile pas */}
         <div className="w-full bg-[#111827] text-white border-t border-white/10" aria-label="Avant le show">
-          <div className="mx-auto max-w-[1500px] px-3 sm:px-5 py-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="mx-auto w-full px-3 sm:px-5 py-2 flex flex-wrap items-center gap-x-5 gap-y-2">
             <div className="flex items-center gap-3 min-w-0">
               <div className="shrink-0">
                 <p className="text-[10px] font-bold tracking-widest text-white/60 uppercase leading-none">{departPending ? "Avant le show" : "Show en cours"}</p>
@@ -251,7 +251,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
         </div>
       </div>
 
-      <main className="mx-auto max-w-[1500px] px-3 sm:px-5 py-4 sm:py-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] items-start">
+      <main className="mx-auto w-full px-3 sm:px-5 py-4 sm:py-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] items-start">
         {/* ================= GAUCHE — PUPITRE DE CONTRÔLE ================= */}
         <section className="min-w-0 space-y-4">
           <div className="bg-white rounded-2xl border border-[var(--line)] shadow-sm p-4 sm:p-5">
