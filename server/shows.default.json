@@ -1,0 +1,35 @@
+{
+  "pre": [
+    { "id": "pre-1", "offset": -900, "title": "Check position équipe", "owner": "Toute l'équipe", "duration": 30, "color": "#111827", "note": "Positions + talkback", "operators": ["Régie", "Éclairage", "Pyro", "Scène-Son", "Coordination"] },
+    { "id": "pre-2", "offset": -300, "title": "Check équipe extinction lumière", "owner": "Manuel", "duration": 20, "color": "#f5b301", "note": "Salle + coulisses", "operators": ["Éclairage", "Coordination"] },
+    { "id": "pre-3", "offset": -60, "title": "Black-out général", "owner": "Manuel", "duration": 15, "color": "#111827", "note": "Prêt à couper", "operators": ["Éclairage", "Régie"] },
+    { "id": "pre-4", "offset": 0, "title": "TOP DÉPART SHOW", "owner": "Gilles", "duration": 10, "color": "#e01f2d", "note": "Départ officiel", "operators": ["Régie", "Éclairage", "Pyro", "Scène-Son", "Coordination"] }
+  ],
+  "shows": [
+    {
+      "id": "cloture", "name": "Show de clôture", "dateLabel": "Samedi 14 novembre", "dateShort": "Samedi 14 nov", "start": "20:00",
+      "prog": [
+        { "id": "son-1", "offset": 0, "title": "Son 1 · Lakmé", "owner": "Régie son", "duration": 87, "color": "#e01f2d", "note": "Ouverture", "operators": ["Régie"] },
+        { "id": "son-2", "offset": 81, "title": "Son 2 · Enya", "owner": "Régie son", "duration": 81, "color": "#f5b301", "note": "Transition douce", "operators": ["Régie"] },
+        { "id": "son-3", "offset": 168, "title": "Son 3 · Coldplay", "owner": "Régie son", "duration": 105, "color": "#2563eb", "note": "TOP Eddy et Marine", "operators": ["Régie", "Scène-Son"] },
+        { "id": "son-4", "offset": 273, "title": "Son 4 · Taio Cruz", "owner": "Régie son", "duration": 120, "color": "#0f9d63", "note": "TOP Tessa", "operators": ["Régie", "Scène-Son", "Éclairage"] }
+      ]
+    },
+    {
+      "id": "noel", "name": "Show Test Noël", "dateLabel": "Vendredi 19 décembre", "dateShort": "Vendredi 19 déc", "start": "19:30",
+      "prog": [
+        { "id": "noel-1", "offset": 0, "title": "Son 1 · Noël — Ouverture", "owner": "Régie son", "duration": 90, "color": "#e01f2d", "note": "Ouverture", "operators": ["Régie"] },
+        { "id": "noel-2", "offset": 90, "title": "Son 2 · Noël — Chœur", "owner": "Régie son", "duration": 85, "color": "#f5b301", "note": "Transition douce", "operators": ["Régie"] },
+        { "id": "noel-3", "offset": 175, "title": "Son 3 · Noël — Final", "owner": "Régie son", "duration": 110, "color": "#2563eb", "note": "TOP final", "operators": ["Régie", "Scène-Son"] }
+      ]
+    },
+    {
+      "id": "ete", "name": "Show Été", "dateLabel": "Samedi 11 juillet", "dateShort": "Samedi 11 juil", "start": "21:00",
+      "prog": [
+        { "id": "ete-1", "offset": 0, "title": "Son 1 · Été — Ouverture", "owner": "Régie son", "duration": 80, "color": "#f5b301", "note": "Ouverture", "operators": ["Régie"] },
+        { "id": "ete-2", "offset": 80, "title": "Son 2 · Été — Plage", "owner": "Régie son", "duration": 95, "color": "#0f9d63", "note": "Transition douce", "operators": ["Régie", "Scène-Son"] },
+        { "id": "ete-3", "offset": 175, "title": "Son 3 · Été — Final", "owner": "Régie son", "duration": 120, "color": "#2563eb", "note": "TOP final", "operators": ["Régie", "Éclairage"] }
+      ]
+    }
+  ]
+}

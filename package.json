@@ -1,8 +1,11 @@
 {
   "name": "showsync",
-  "version": "5.1.0",
+  "version": "5.0.0",
+  "description": "ShowSync V5 — conduite de spectacle synchronisée sur l'horloge du serveur (/chef et /operateur)",
   "main": "server/server.js",
   "scripts": {
-    "start": "node server/server.js"
-  }
+    "start": "node server/server.js",
+    "build": "cd web && npm install && npm run build"
+  },
+  "engines": { "node": ">=16" }
 }

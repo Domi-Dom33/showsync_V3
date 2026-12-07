@@ -1,0 +1,41 @@
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=IBM+Plex+Mono:wght@500;600;700&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   SHOWSYNC — CSS COMPLET · THÈME AN LIMIÈ (clair)
+   Variables → base → animations GO TOP
+   Le reste du design passe par Tailwind + ces variables.
+   ========================================================================== */
+:root{
+  --bg:#eceef1;
+  --surface:#ffffff;
+  --surface-2:#f4f5f7;
+  --line:#dfe3e8;
+  --ink:#14171b;
+  --muted:#6b7280;
+  --accent:#e01f2d;
+  --accent-dark:#b71120;
+  --yellow:#f5b301;
+  --green:#0f9d63;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'Archivo',system-ui,sans-serif}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+button{font-family:inherit}
+input,select{font-family:inherit}
+
+/* GO TOP — clignotement uniquement en mode AUTO (classe appliquée par la logique) */
+@keyframes top-blink{0%,100%{box-shadow:0 0 0 0 rgba(224,31,45,.55)}50%{box-shadow:0 0 0 10px rgba(224,31,45,0)}}
+@keyframes top-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
+.top-launched{animation:top-blink 1s infinite, top-shake .35s infinite;border-color:var(--accent)!important;background:#fff1f2!important}
+
+/* Réserves de sécurité (pas de variables injectées hors de l'hébergeur d'origine) */
+:root{--safe-area-inset-top:env(safe-area-inset-top,0px)}
+/* Chef — test : le fond change à chaque top */
+@keyframes test-flash{0%{background:rgba(255,176,32,.55)}100%{background:rgba(255,176,32,0)}}
+.test-flash{animation:test-flash 1.2s ease-out forwards}
+/* Chef — la carte du poste qui reçoit le top clignote (10 dernières secondes) */
+@keyframes poste-blink{0%,100%{background:#fff;color:#111827}50%{background:#ff2d2d;color:#fff}}
+.poste-blink{animation:poste-blink .6s steps(1,end) infinite}
