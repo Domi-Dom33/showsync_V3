@@ -11,7 +11,7 @@ export type ShowState = {
   serverTime: number; role: "chef" | "operateur";
   show: { id: string; name: string; dateLabel: string; dateShort: string; date: string; start: string; startMs: number };
   zone: string; zoneLabel: string; tz: string; sections: string[]; postes: string[];
-  mode: "auto" | "manuel"; run: "live" | "stopped"; testActive: boolean; paused: boolean; pausedAt: number | null;
+  mode: "auto" | "manuel"; run: "live" | "stopped"; testActive: boolean; testReal: boolean; paused: boolean; pausedAt: number | null;
   hold: { topId: string; index: number; start: number; reason: "manuel" | "standby" } | null;
   launched: { id: string; at: number } | null;
   fired: Record<string, number>; skipped: Record<string, number>;
