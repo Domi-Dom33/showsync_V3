@@ -134,31 +134,5 @@ Error generating stack: `+o.message+`
 </head>
 <body>
 <div id="root"></div>
-<script>
-/* ⏱️ Test aux temps réels — bouton ajouté sans rebuild (l'équivalent React vit dans web/src/Chef.tsx).
-   Le mode part du serveur (action testReal) : les tops gardent leurs délais prévus, ancrés sur maintenant. */
-(function () {
-  var btn = document.createElement('button');
-  btn.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9999;padding:12px 18px;border-radius:999px;border:2px solid #e01f2d;background:#fff;color:#e01f2d;font-weight:900;font-size:14px;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;font-family:inherit';
-  btn.textContent = '⏱️ TEST AUX TEMPS RÉELS';
-  btn.onclick = function () {
-    fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'testReal', role: 'chef', args: {} }) })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { if (!j.ok) alert(j.msg || 'Action refusée'); refresh(); })
-      .catch(function () { alert('Serveur injoignable'); });
-  };
-  function refresh() {
-    fetch('/api/state?role=chef').then(function (r) { return r.json(); }).then(function (s) {
-      var act = !!(s && s.testActive && s.testReal);
-      btn.textContent = act ? '🔴 ARRÊTER LE TEST RÉEL' : '⏱️ TEST AUX TEMPS RÉELS';
-      btn.style.background = act ? '#e01f2d' : '#fff';
-      btn.style.color = act ? '#fff' : '#e01f2d';
-    }).catch(function () {});
-  }
-  setInterval(refresh, 3000);
-  refresh();
-  document.body.appendChild(btn);
-})();
-</script>
 </body>
 </html>
