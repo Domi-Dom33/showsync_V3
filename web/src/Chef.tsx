@@ -212,7 +212,8 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               )}
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <button onClick={() => run("test")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${test ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{test ? "🔴 SHOW TEST EN COURS - ARRÊTER" : "🧪 LANCER TEST TOP"}</button>
+              <button onClick={() => run("test")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${test ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{test ? "🔴 SHOW TEST EN COURS - ARRÊTER" : "🧪 LANCER SHOW TEST"}</button>
+              <button onClick={() => run("testReal")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${st.testReal ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{st.testReal ? "🔴 TEST TEMPS RÉELS - ARRÊTER" : "⏱️ TEST AUX TEMPS RÉELS"}</button>
               <button onClick={() => run("testReal")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${st.testReal ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{st.testReal ? "🔴 TEST TEMPS RÉELS - ARRÊTER" : "⏱️ TEST AUX TEMPS RÉELS"}</button>
               <button onClick={toggleFullscreen} className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-full bg-[var(--surface-2)] border border-[var(--line)] hover:bg-white"><Maximize size={14} /> {fullscreen ? "Quitter plein écran" : "Plein écran"}</button>
               <div className="text-right">
@@ -222,7 +223,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </div>
           </div>
           {launchedTop && st.fired[launchedTop.id] && <div className="bg-[var(--accent)] text-white text-center text-sm font-bold py-1.5 px-3">● TOP LANCÉ — {launchedTop.title} · {fmtHM(st.launched!.at, tz)} · {test ? "TEST" : st.mode === "auto" ? "AUTO" : "CHEF"}</div>}
-          {test && <div className="bg-[#ffb020] text-black text-center text-sm font-bold py-1.5 px-3">{st.testReal ? "⏱️ TEST AUX TEMPS RÉELS — les tops partent avec les délais prévus, à partir de maintenant (tops avant-show ignorés)" : "🧪 SHOW TEST — un seul tour : premier top à 5 s, puis un top toutes les 3 s"}</div>}
+          {test && <div className="bg-[#ffb020] text-black text-center text-sm font-bold py-1.5 px-3">🧪 SHOW TEST — les tops partent avec les délais prévus du show, à partir de maintenant (tops avant-show ignorés)</div>}
           {syncBanner && <div className="bg-emerald-600 text-white text-center text-sm font-bold py-1.5 px-3">✅ Synchro envoyée — tout le monde synchronisé à {fmtClock(st.lastSync!.at, tz)}</div>}
           {msg && <div className={`text-center text-sm font-bold py-1.5 px-3 ${msg.kind === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>{msg.text}</div>}
         </header>
