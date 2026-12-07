@@ -177,6 +177,8 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                 <p className="text-[13px] text-[var(--muted)] mt-1 [overflow-wrap:anywhere]">{st.show.dateLabel} · top départ prévu {displayStart} · UTC : {st.zoneLabel}{test ? " · 🧪 SHOW TEST" : ""}</p>
               </div>
             </div>
+            {/* Boutons Shows / EDIT / UTC / Synchronisation : toujours sur la même ligne */}
+            <div className="flex flex-nowrap items-center gap-2 sm:gap-3">
             {/* Shows : choisir / importer / exporter JSON */}
             <div className="relative">
               <button onClick={() => { setShowMenu((v) => !v); setSyncMenu(false); }} className="px-4 py-2 rounded-full text-sm font-bold bg-[var(--surface-2)] border border-[var(--line)]">📁 Shows</button>
@@ -210,6 +212,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                   <p className="mt-2 text-xs text-[var(--muted)]">Heure donnée par le serveur — jamais celle du téléphone. Le show tourne sur le serveur : Chef et Opérateurs affichent la même heure, en local comme en 4G.</p>
                 </div>
               )}
+            </div>
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <button onClick={() => run("test")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${test ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{test ? "🔴 SHOW TEST EN COURS - ARRÊTER" : "🧪 LANCER SHOW TEST"}</button>
