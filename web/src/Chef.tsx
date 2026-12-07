@@ -253,21 +253,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
         {/* ================= GAUCHE — PUPITRE DE CONTRÔLE ================= */}
         <section className="min-w-0 space-y-4">
           <div className="bg-white rounded-2xl border border-[var(--line)] shadow-sm p-4 sm:p-5">
-            <div className="flex flex-wrap justify-between gap-2 items-start">
-              <p className="font-extrabold text-base sm:text-lg">Pupitre de contrôle</p>
-              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--line)]">Chrono <span className="mono">{chronoLabel}</span></span>
-            </div>
-            <h2 className="text-[clamp(22px,3.5vw,32px)] font-black leading-tight mt-2 [overflow-wrap:anywhere]">{sectionName} {sectionIdx + 1}/{st.sections.length}</h2>
-            <p className="text-sm text-[var(--muted)] mt-1 [overflow-wrap:anywhere]">{displayTop ? `${liveHM(displayTop)} · ${displayTop.title} · ${displayTop.owner}` : "Aucun top"}</p>
-            <div className="mt-3 h-2.5 rounded-full bg-[var(--surface-2)] border border-[var(--line)] overflow-hidden" role="progressbar" aria-valuenow={sectionIdx + 1} aria-valuemin={1} aria-valuemax={5}>
-              <div className="h-full bg-[var(--accent)] transition-all" style={{ width: `${((sectionIdx + 1) / st.sections.length) * 100}%` }} />
-            </div>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {st.sections.map((name, idx) => {
-                const target = tops.find((t) => t.section === idx);
-                return <button key={name} onClick={() => target && setSelectedId(target.id)} className={`px-3 py-2 rounded-full text-xs sm:text-sm font-bold border ${idx === sectionIdx ? "bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)] hover:bg-[var(--surface-2)]"}`}>{idx + 1}. {name}</button>;
-              })}
-            </div>
             {/* Heure prévue et compte à rebours : même taille */}
             <div className={`mt-4 rounded-2xl text-white px-4 py-4 grid grid-cols-2 gap-3 ${test ? "bg-[#7a5200]" : "bg-[#111827]"}`}>
               <div className="min-w-0">
