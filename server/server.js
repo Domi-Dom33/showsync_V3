@@ -1,9 +1,559 @@
-const express=require('express');const path=require('path');const app=express();const PORT=3000;
-app.use(express.json());
-const PUBLIC_DIR=path.join(__dirname,'..','public');
-let state={show:"SHOWSYNC",sections:["Introduction","Présentation","Live","Questions","Outro"],section:"Introduction",index:0,total:5,playing:false,auto:false,top:false,topAt:null,elapsedBase:0,startedAt:null,updatedAt:Date.now(),tops:[{id:1,title:"Introduction",time:"20:00",poste:"Régie",standby:false},{id:2,title:"Présentation",time:"20:05",poste:"Éclairage",standby:false},{id:3,title:"Live",time:"20:20",poste:"Pyro",standby:false},{id:4,title:"Questions",time:"20:45",poste:"Scène-Son",standby:false},{id:5,title:"Outro",time:"21:00",poste:"Coordination",standby:false}],standby:{Régie:false,Éclairage:false,Pyro:false,"Scène-Son":false,Coordination:false}};
-app.get('/api/state',(req,res)=>res.json({state,serverTime:Date.now(),clients:0}));
-app.post('/api/state',(req,res)=>{Object.assign(state,req.body||{});state.updatedAt=Date.now();res.json({state});});
-app.get(['/', '/chef','/operateur'],(req,res)=>res.sendFile(path.join(PUBLIC_DIR,'index.html')));
-app.use(express.static(PUBLIC_DIR));
-app.listen(3000,'127.0.0.1',()=>console.log('ShowSync on 3000'));
+'use strict';
+/*
+ * ShowSync V5 — serveur maître.
+ * Règle d'or : le serveur est l'horloge maître et le show tourne ICI, pas sur le poste Chef.
+ * Zéro dépendance (Node >= 16) : http + fs uniquement. Temps réel par SSE (/api/events)
+ * avec repli automatique en polling côté client.
+ */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '127.0.0.1';
+const ROOT = path.join(__dirname, '..');
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const DATA_DIR = process.env.SHOWSYNC_DATA || path.join(ROOT, 'data');
+const DATA_FILE = path.join(DATA_DIR, 'state.json');
+
+const POSTES = ['Régie', 'Éclairage', 'Pyro', 'Scène-Son', 'Coordination'];
+const SECTIONS = ['Introduction', 'Présentation', 'Live', 'Questions', 'Outro'];
+const ZONES = {
+  paris: { label: 'Paris', tz: 'Europe/Paris' },
+  mq: { label: 'Martinique', tz: 'America/Martinique' },
+  'mq-1': { label: 'Martinique -1h', tz: 'Etc/GMT+5' },
+  'mq+1': { label: 'Martinique +1h', tz: 'Etc/GMT+3' },
+};
+const TEST_FIRST_MS = 5000; // test : premier top à +5 s…
+const TEST_STEP_MS = 3000; // …puis un top toutes les 3 s, un seul tour
+const SKIP_LATE_MS = 30000; // un top en retard de plus de 30 s (redémarrage serveur…) est marqué « passé », pas lancé
+const ONLINE_MS = 12000;
+
+const DEFAULTS = JSON.parse(fs.readFileSync(path.join(__dirname, 'shows.default.json'), 'utf8'));
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+/* ---------------- Fuseaux horaires (sans librairie) ---------------- */
+const fmtCache = {};
+function tzParts(ms, tz) {
+  if (!fmtCache[tz]) fmtCache[tz] = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const p = {};
+  for (const x of fmtCache[tz].formatToParts(new Date(ms))) p[x.type] = x.value;
+  return p;
+}
+function tzOffset(ms, tz) {
+  const p = tzParts(ms, tz);
+  const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
+  return asUtc - Math.floor(ms / 1000) * 1000;
+}
+function zonedToMs(dateStr, hm, tz) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [h, mi] = String(hm || '20:00').split(':').map(Number);
+  const guess = Date.UTC(y, m - 1, d, h || 0, mi || 0, 0);
+  const off = tzOffset(guess, tz);
+  let ms = guess - off;
+  const off2 = tzOffset(ms, tz);
+  if (off2 !== off) ms = guess - off2;
+  return ms;
+}
+function todayIn(tz, ms = Date.now()) { const p = tzParts(ms, tz); return `${p.year}-${p.month}-${p.day}`; }
+const validHM = (s) => typeof s === 'string' && /^\d{1,2}:\d{2}$/.test(s);
+const validDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+/* ---------------- Données ---------------- */
+function opsForOwner(owner) {
+  const o = String(owner || '').toLowerCase();
+  if (o.includes('éclairage') || o.includes('eclairage') || o.includes('lumi')) return ['Éclairage'];
+  if (o.includes('pyro')) return ['Pyro'];
+  if (o.includes('scène') || o.includes('scene')) return ['Scène-Son'];
+  if (o.includes('coord')) return ['Coordination'];
+  if (o.includes('manuel') || o.includes('gilles')) return ['Coordination', 'Régie'];
+  if (o.includes('équipe') || o.includes('equipe') || o.includes('tous')) return [...POSTES];
+  return ['Régie'];
+}
+function cleanOps(arr, owner) {
+  const ops = Array.isArray(arr) ? arr.filter((x) => POSTES.includes(x)) : [];
+  return ops.length ? ops : opsForOwner(owner);
+}
+function normTop(x, i, prefix, isPre) {
+  const owner = String(x.owner || (isPre ? 'Régie' : 'Régie son')).slice(0, 80);
+  return {
+    id: String(x.id || `${prefix}-${i}-${crypto.randomBytes(3).toString('hex')}`).slice(0, 80),
+    offset: Number.isFinite(+x.offset) ? Math.round(+x.offset) : i * 90,
+    title: String(x.title || `${isPre ? 'Pré' : 'Top'} ${i + 1}`).slice(0, 120),
+    owner,
+    duration: Math.max(5, Math.round(+x.duration || (isPre ? 30 : 90))),
+    color: /^#[0-9a-fA-F]{3,8}$/.test(x.color || '') ? x.color : (isPre ? '#111827' : '#7c3aed'),
+    note: String(x.note || '').slice(0, 120),
+    operators: cleanOps(x.operators, owner),
+    ...(Number.isInteger(x.section) && x.section >= 0 && x.section < 5 ? { section: x.section } : {}),
+    ...(x.custom ? { custom: true } : {}),
+  };
+}
+function defaultShows() {
+  return DEFAULTS.shows.map((s) => ({ ...clone(s), date: '', pre: clone(DEFAULTS.pre) }));
+}
+function newRuntime() {
+  return { startMs: null, shift: {}, fired: {}, skipped: {}, done: {}, standby: {}, missing: {}, checked: {}, delays: [], launched: null, hold: null, chronoStart: null, paused: false, pausedAt: null, pausedFor: null, mode: 'auto', run: 'live' };
+}
+
+let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true }, rt: newRuntime() };
+let test = null; // { anchor, fired, launched, done, standby, lastFireAt }
+let lastSync = null; // { at, by }
+
+try {
+  const saved = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  if (saved && Array.isArray(saved.shows) && saved.shows.length) db = { ...db, ...saved, settings: { ...db.settings, ...(saved.settings || {}) }, rt: { ...newRuntime(), ...(saved.rt || {}) } };
+  console.log('[showsync] état rechargé depuis', DATA_FILE);
+} catch { /* premier démarrage */ }
+
+const cur = () => db.shows.find((s) => s.id === db.currentShowId) || db.shows[0];
+const zoneInfo = () => ZONES[db.zone] || ZONES.paris;
+
+function anchorShow() {
+  const s = cur();
+  const tz = zoneInfo().tz;
+  db.rt.startMs = zonedToMs(validDate(s.date) ? s.date : todayIn(tz), validHM(s.start) ? s.start : '20:00', tz);
+}
+function markPassed() {
+  const now = Date.now();
+  for (const t of buildTops()) if (!db.rt.fired[t.id] && t.target < now - SKIP_LATE_MS) db.rt.skipped[t.id] = now;
+}
+function resetRuntime() {
+  const keepMode = db.rt.mode;
+  db.rt = newRuntime();
+  db.rt.mode = keepMode;
+  test = null;
+  anchorShow();
+  markPassed();
+}
+if (!db.rt.startMs) resetRuntime();
+
+/* ---------------- Séquence des tops ---------------- */
+function buildTops() {
+  const s = cur();
+  const start = db.rt.startMs;
+  const list = [];
+  (s.pre || []).forEach((r) => list.push({ r, pre: true, sec: 0 }));
+  (s.prog || []).forEach((r, j) => list.push({ r, pre: false, sec: Math.min(1 + j, 4) }));
+  const tops = list
+    .map(({ r, pre, sec }, k) => ({
+      id: r.id, title: r.title, owner: r.owner, note: r.note || '', color: r.color, duration: r.duration,
+      operators: cleanOps(r.operators, r.owner), section: Number.isInteger(r.section) ? r.section : sec,
+      pre, custom: !!r.custom, offset: r.offset, base: start + r.offset * 1000, k,
+    }))
+    .sort((a, b) => a.base - b.base || a.k - b.k);
+  tops.forEach((t, i) => { t.index = i; t.target = t.base + (db.rt.shift[t.id] || 0); delete t.k; });
+  return tops;
+}
+const isPending = (t) => !db.rt.fired[t.id] && !db.rt.skipped[t.id];
+function nextTop(tops) { return tops.find(isPending); }
+function shiftFrom(tops, fromIndex, deltaMs) {
+  if (!deltaMs) return;
+  for (const t of tops) if (t.index >= fromIndex && isPending(t)) db.rt.shift[t.id] = (db.rt.shift[t.id] || 0) + deltaMs;
+}
+
+/* ---------------- Actions du moteur ---------------- */
+function fire(t, now) {
+  db.rt.fired[t.id] = now;
+  db.rt.launched = { id: t.id, at: now };
+  if (!db.rt.chronoStart && (/TOP D[ÉE]PART/i.test(t.title) || !t.pre)) db.rt.chronoStart = now; // chrono du show
+}
+function launchTop(tops, t, now) {
+  // « Lancer ce top » : re-time ce top à maintenant et décale les suivants du retard.
+  for (const x of tops) if (x.index < t.index && isPending(x)) db.rt.skipped[x.id] = now;
+  const late = now - t.target;
+  if (late > 0) shiftFrom(tops, t.index + 1, late);
+  db.rt.hold = null;
+  db.rt.run = 'live';
+  fire(t, now);
+}
+function relaunch(tops, now) {
+  // MANUEL : « RELANCER LE TOP » → repart de T-10 et repasse en AUTO.
+  const nxt = nextTop(tops);
+  db.rt.mode = 'auto';
+  db.rt.run = 'live';
+  if (!nxt) { db.rt.hold = null; return; }
+  shiftFrom(tops, nxt.index, now + 10000 - nxt.target);
+  db.rt.checked[nxt.id] = true; // le Chef a repris : pas de nouveau contrôle standby
+  db.rt.hold = null;
+}
+function setPaused(p, now) {
+  const rt = db.rt;
+  if (p === rt.paused) return;
+  if (p) { rt.paused = true; rt.pausedAt = now; rt.pausedFor = test ? 'test' : 'live'; return; }
+  const delta = now - (rt.pausedAt || now);
+  if (rt.pausedFor === 'test' && test) test.anchor += delta;
+  if (rt.pausedFor === 'live') {
+    const tops = buildTops();
+    for (const t of tops) if (isPending(t)) rt.shift[t.id] = (rt.shift[t.id] || 0) + delta;
+    if (rt.hold) rt.hold.start += delta;
+    if (rt.chronoStart) rt.chronoStart += delta;
+  }
+  rt.paused = false; rt.pausedAt = null; rt.pausedFor = null;
+}
+function startTest(now) {
+  if (db.rt.paused) setPaused(false, now);
+  test = { anchor: now + TEST_FIRST_MS, fired: {}, launched: null, done: {}, standby: {}, lastFireAt: null };
+}
+function stopTest() {
+  if (db.rt.paused && db.rt.pausedFor === 'test') { db.rt.paused = false; db.rt.pausedAt = null; db.rt.pausedFor = null; }
+  test = null;
+}
+
+function tick() {
+  const now = Date.now();
+  const rt = db.rt;
+  if (rt.paused) return;
+  const tops = buildTops();
+  if (test) {
+    const nxt = tops.find((t) => !test.fired[t.id]);
+    if (!nxt) { if (!test.lastFireAt || now - test.lastFireAt > TEST_STEP_MS) { stopTest(); changed(); } return; }
+    if (test.anchor + nxt.index * TEST_STEP_MS <= now) {
+      test.fired[nxt.id] = now; test.launched = { id: nxt.id, at: now }; test.lastFireAt = now; changed();
+    }
+    return;
+  }
+  if (rt.run !== 'live' || rt.hold) return;
+  const nxt = nextTop(tops);
+  if (!nxt) return;
+  const rem = nxt.target - now;
+  if (rem <= 10000 && rem > -SKIP_LATE_MS) {
+    if (rt.mode === 'manuel') { rt.hold = { topId: nxt.id, index: nxt.index, start: nxt.target - 10000, reason: 'manuel' }; changed(); return; }
+    if (!rt.checked[nxt.id]) {
+      rt.checked[nxt.id] = true;
+      const missing = nxt.operators.filter((op) => !(rt.standby[nxt.id] || {})[op]);
+      if (missing.length) rt.missing[nxt.id] = missing;
+      if (missing.length && db.settings.requireStandby) {
+        rt.mode = 'manuel';
+        rt.hold = { topId: nxt.id, index: nxt.index, start: nxt.target - 10000, reason: 'standby' };
+        changed();
+        return;
+      }
+      changed();
+    }
+  }
+  if (rem <= 0) {
+    if (rem < -SKIP_LATE_MS) rt.skipped[nxt.id] = now; else fire(nxt, now);
+    changed();
+  }
+}
+
+/* ---------------- Clients / présence ---------------- */
+const presence = new Map(); // cid -> { role, poste, lastSeen, rtt }
+const sse = new Set(); // { cid, role, poste, res }
+function touch(cid, role, poste, rtt) {
+  if (!cid) return;
+  const p = presence.get(cid) || {};
+  presence.set(cid, { role: role || p.role, poste: POSTES.includes(poste) ? poste : (role === 'operateur' ? p.poste : null), lastSeen: Date.now(), rtt: Number.isFinite(rtt) ? rtt : p.rtt });
+}
+function clientsSummary() {
+  const now = Date.now();
+  const live = [...presence.values()].filter((p) => now - p.lastSeen < ONLINE_MS);
+  const postes = {};
+  for (const op of POSTES) {
+    const list = live.filter((p) => p.role === 'operateur' && p.poste === op);
+    const best = list.sort((a, b) => (a.rtt ?? 9e9) - (b.rtt ?? 9e9))[0];
+    postes[op] = best ? { connected: true, rtt: best.rtt ?? null, age: now - best.lastSeen, n: list.length } : { connected: false };
+  }
+  return { count: live.length, chef: live.filter((p) => p.role === 'chef').length, operateurs: live.filter((p) => p.role === 'operateur').length, postes };
+}
+setInterval(() => { const now = Date.now(); for (const [k, p] of presence) if (now - p.lastSeen > 5 * 60000) presence.delete(k); }, 60000);
+
+/* ---------------- Vue envoyée aux pages ---------------- */
+function view(role, poste) {
+  const now = Date.now();
+  const tops = buildTops();
+  const s = cur();
+  const z = zoneInfo();
+  let fired = db.rt.fired, launched = db.rt.launched, done = db.rt.done, standby = db.rt.standby;
+  if (test) {
+    tops.forEach((t) => { t.target = test.anchor + t.index * TEST_STEP_MS; });
+    ({ fired, launched, done, standby } = test);
+  }
+  const nxt = tops.find((t) => !fired[t.id] && !(test ? false : db.rt.skipped[t.id]));
+  const summary = clientsSummary();
+  const v = {
+    serverTime: now,
+    role,
+    show: { id: s.id, name: s.name, dateLabel: s.dateLabel, dateShort: s.dateShort || s.dateLabel, date: s.date || '', start: s.start, startMs: db.rt.startMs },
+    zone: db.zone, zoneLabel: z.label, tz: z.tz,
+    sections: SECTIONS, postes: POSTES,
+    mode: db.rt.mode, run: db.rt.run, testActive: !!test,
+    paused: db.rt.paused, pausedAt: db.rt.pausedAt,
+    hold: test ? null : db.rt.hold,
+    launched, fired, skipped: test ? {} : db.rt.skipped, done, standby, missing: test ? {} : db.rt.missing,
+    nextIndex: nxt ? nxt.index : null,
+    chronoStart: test ? test.anchor : db.rt.chronoStart,
+    settings: db.settings,
+    lastSync,
+    chefConnected: summary.chef > 0,
+  };
+  if (role === 'chef') {
+    v.tops = tops;
+    v.delays = db.rt.delays;
+    v.shows = db.shows.map((x) => ({ id: x.id, name: x.name, dateLabel: x.dateLabel, start: x.start }));
+    v.showDef = s;
+    v.clients = summary;
+    v.zones = Object.entries(ZONES).map(([id, x]) => ({ id, label: x.label, tz: x.tz }));
+  } else {
+    // Page Opérateur : UNIQUEMENT les tops de son poste.
+    const mine = POSTES.includes(poste) ? tops.filter((t) => t.operators.includes(poste)) : [];
+    v.poste = poste || null;
+    v.tops = mine;
+    v.delays = db.rt.delays.filter((d) => d.poste === poste);
+    const ids = new Set(mine.map((t) => t.id));
+    const pick = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => ids.has(k)));
+    Object.assign(v, { fired: pick(v.fired), skipped: pick(v.skipped), done: pick(v.done), standby: pick(v.standby), missing: pick(v.missing) });
+    if (v.launched && !ids.has(v.launched.id)) v.launched = null;
+  }
+  return v;
+}
+
+/* ---------------- Diffusion + sauvegarde ---------------- */
+let bTimer = null, sTimer = null;
+function changed() {
+  if (!bTimer) bTimer = setTimeout(() => { bTimer = null; broadcast(); }, 25);
+  if (!sTimer) sTimer = setTimeout(() => { sTimer = null; save(); }, 400);
+}
+function sendTo(c, event, data) { try { c.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } catch { /* fermé */ } }
+function broadcast() { for (const c of sse) sendTo(c, 'state', view(c.role, c.poste)); }
+function save() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(db));
+    fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
+  } catch (e) { console.error('[showsync] sauvegarde impossible :', e.message); }
+}
+setInterval(tick, 200);
+setInterval(broadcast, 4000);
+setInterval(() => { const t = Date.now(); for (const c of sse) { sendTo(c, 'ping', { t }); touch(c.cid, c.role, c.poste); } }, 2000);
+
+/* ---------------- Import / édition de show ---------------- */
+function offsetFromHM(hm, startHM) {
+  const [h, m] = hm.split(':').map(Number);
+  const [sh, sm] = startHM.split(':').map(Number);
+  let off = (h * 60 + m - (sh * 60 + sm)) * 60;
+  if (off < -12 * 3600) off += 24 * 3600; // passage de minuit
+  if (off > 12 * 3600) off -= 24 * 3600;
+  return off;
+}
+function importShow(raw) {
+  if (!raw || typeof raw !== 'object') throw new Error('JSON de show invalide');
+  const start = validHM(raw.start) ? raw.start : '20:00';
+  const toOff = (x, i) => (Number.isFinite(+x.offset) && x.offset !== '' && x.offset != null ? +x.offset : validHM(x.time) ? offsetFromHM(x.time, start) : i * 90);
+  const progIn = raw.prog || raw.tops || raw.show || [];
+  const prog = (Array.isArray(progIn) ? progIn : []).map((x, i) => normTop({ ...x, id: x.id ? `imp-${x.id}` : undefined, offset: toOff(x, i) }, i, 'imp', false));
+  if (!prog.length) throw new Error('Ce JSON ne contient aucun top (prog / tops).');
+  const preIn = raw.pre || raw.preTops;
+  const pre = Array.isArray(preIn) && preIn.length ? preIn.map((x, i) => normTop({ ...x, offset: toOff(x, i) }, i, 'imp-pre', true)) : clone(DEFAULTS.pre);
+  const id = `imported-${Date.now().toString(36)}`;
+  const show = { id, name: String(raw.name || raw.title || 'Show importé').slice(0, 120), dateLabel: String(raw.dateLabel || raw.date || '').slice(0, 60), dateShort: String(raw.dateShort || raw.dateLabel || '').slice(0, 60), date: validDate(raw.date) ? raw.date : '', start, pre, prog };
+  db.shows.push(show);
+  return show;
+}
+function editShow(d) {
+  const s = cur();
+  if (!d || typeof d !== 'object') throw new Error('Édition invalide');
+  const start = validHM(d.start) ? d.start : s.start;
+  if (typeof d.name === 'string' && d.name.trim()) s.name = d.name.trim().slice(0, 120);
+  if (typeof d.dateLabel === 'string') { s.dateLabel = d.dateLabel.trim().slice(0, 60); s.dateShort = s.dateLabel; }
+  if (typeof d.date === 'string') s.date = validDate(d.date) ? d.date : '';
+  s.start = start;
+  if (Array.isArray(d.prog)) {
+    s.prog = d.prog.map((p, i) => normTop({ ...p, offset: validHM(p.time) ? offsetFromHM(p.time, start) : i * 90, note: p.note ?? p.title, operators: p.operators && p.operators.length ? p.operators : opsForOwner(p.owner) }, i, 'edit', false)).sort((a, b) => a.offset - b.offset);
+  }
+  if (Array.isArray(d.pre)) {
+    s.pre = d.pre.map((p, i) => normTop({ ...p, offset: validHM(p.time) ? offsetFromHM(p.time, start) : (+p.offset || 0) }, i, 'edit-pre', true));
+  }
+  if (d.zone && ZONES[d.zone]) db.zone = d.zone;
+  anchorShow();
+}
+
+/* ---------------- Actions HTTP ---------------- */
+const CHEF_ACTIONS = new Set(['next', 'launch', 'relaunch', 'mode', 'pause', 'stop', 'test', 'sync', 'standbyForce', 'delayResolve', 'selectShow', 'zone', 'importShow', 'editShow', 'addTop', 'deleteTop', 'setting', 'reset']);
+function act(action, a, from) {
+  const now = Date.now();
+  const rt = db.rt;
+  let tops = buildTops();
+  const byId = (id) => tops.find((t) => t.id === id);
+  const st = test ? test.standby : rt.standby;
+  const dn = test ? test.done : rt.done;
+  switch (action) {
+    case 'next': {
+      if (test) return { ok: false, msg: 'Show test en cours' };
+      if (rt.paused) setPaused(false, now), (tops = buildTops());
+      if (rt.hold || rt.mode === 'manuel') { relaunch(tops, now); break; }
+      const nxt = nextTop(tops);
+      if (!nxt) return { ok: false, msg: 'Show terminé' };
+      launchTop(tops, nxt, now);
+      break;
+    }
+    case 'launch': {
+      if (test) return { ok: false, msg: 'Show test en cours' };
+      if (rt.paused) setPaused(false, now), (tops = buildTops());
+      const t = byId(a.topId);
+      if (!t) return { ok: false, msg: 'Top introuvable' };
+      if (rt.fired[t.id]) { delete rt.fired[t.id]; }
+      delete rt.skipped[t.id];
+      launchTop(tops, t, now);
+      break;
+    }
+    case 'relaunch': relaunch(tops, now); break;
+    case 'mode': {
+      if (a.mode === 'auto') { if (rt.hold) relaunch(tops, now); else rt.mode = 'auto'; }
+      else rt.mode = 'manuel';
+      break;
+    }
+    case 'pause': setPaused(!rt.paused, now); break;
+    case 'stop': {
+      if (test) { stopTest(); break; }
+      rt.launched = null; rt.hold = null; rt.run = 'stopped';
+      break;
+    }
+    case 'test': if (test) stopTest(); else startTest(now); break;
+    case 'sync': {
+      lastSync = { at: now };
+      for (const c of sse) sendTo(c, 'resync', { t: now });
+      break;
+    }
+    case 'standbyForce': {
+      if (!a.topId || !POSTES.includes(a.poste)) return { ok: false };
+      st[a.topId] = { ...(st[a.topId] || {}), [a.poste]: { at: now, by: 'chef' } };
+      if (rt.missing[a.topId]) rt.missing[a.topId] = rt.missing[a.topId].filter((p) => p !== a.poste);
+      break;
+    }
+    case 'delayResolve': {
+      const d = rt.delays.find((x) => x.id === a.id);
+      if (!d || d.status !== 'pending') return { ok: false };
+      d.status = a.status === 'accepted' ? 'accepted' : 'refused';
+      d.resolvedAt = now;
+      if (d.status === 'accepted') { const t = byId(d.topId); if (t) shiftFrom(tops, t.index, d.sec * 1000); if (rt.hold && t && rt.hold.index >= t.index) rt.hold.start += d.sec * 1000; }
+      break;
+    }
+    case 'selectShow': {
+      if (!db.shows.some((s) => s.id === a.id)) return { ok: false };
+      db.currentShowId = a.id; resetRuntime();
+      break;
+    }
+    case 'reset': resetRuntime(); break;
+    case 'zone': if (ZONES[a.zone]) { db.zone = a.zone; anchorShow(); } break;
+    case 'importShow': {
+      const s = importShow(a.show);
+      db.currentShowId = s.id; resetRuntime();
+      return { ok: true, msg: `Show « ${s.name} » importé et sélectionné.` };
+    }
+    case 'editShow': editShow(a); break;
+    case 'addTop': {
+      if (!validHM(a.time) || !String(a.title || '').trim()) return { ok: false, msg: 'Heure et titre obligatoires' };
+      const s = cur();
+      s.prog.push(normTop({ time: a.time, title: a.title, owner: a.owner, offset: offsetFromHM(a.time, s.start), note: 'Top ajouté', custom: true, color: '#7c3aed', operators: a.operators }, s.prog.length, 'custom', false));
+      s.prog.sort((x, y) => x.offset - y.offset);
+      break;
+    }
+    case 'deleteTop': { const s = cur(); s.prog = s.prog.filter((p) => p.id !== a.id); break; }
+    case 'setting': if (['showReal', 'boucans', 'requireStandby'].includes(a.key)) db.settings[a.key] = !!a.value; break;
+    /* --- Opérateur --- */
+    case 'standby': {
+      const t = byId(a.topId);
+      if (!t || !t.operators.includes(a.poste)) return { ok: false };
+      st[t.id] = { ...(st[t.id] || {}), [a.poste]: { at: now, by: a.poste } };
+      if (rt.missing[t.id]) rt.missing[t.id] = rt.missing[t.id].filter((p) => p !== a.poste);
+      break;
+    }
+    case 'done': {
+      const t = byId(a.topId);
+      if (!t || !t.operators.includes(a.poste)) return { ok: false };
+      dn[t.id] = { ...(dn[t.id] || {}), [a.poste]: now };
+      break;
+    }
+    case 'delayRequest': {
+      const t = byId(a.topId);
+      const sec = Math.round(+a.sec);
+      if (!t || !POSTES.includes(a.poste) || ![10, 30, 60, 120, 180, 240, 300].includes(sec)) return { ok: false };
+      if (rt.delays.some((d) => d.topId === t.id && d.poste === a.poste && d.status === 'pending')) return { ok: false, msg: 'Une demande est déjà en attente pour ce top.' };
+      rt.delays.push({ id: crypto.randomBytes(5).toString('hex'), topId: t.id, title: t.title, poste: a.poste, sec, label: sec < 60 ? `${sec} sec` : `${sec / 60} min`, status: 'pending', at: now });
+      break;
+    }
+    default: return { ok: false, msg: 'Action inconnue' };
+  }
+  changed();
+  return { ok: true };
+}
+
+/* ---------------- Serveur HTTP ---------------- */
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+const PAGES = { '/': 'index.html', '/chef': 'chef.html', '/operateur': 'operateur.html' };
+
+function json(res, code, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > 2e6) { reject(new Error('Trop gros')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(new Error('JSON invalide')); } });
+    req.on('error', reject);
+  });
+}
+function serveFile(res, file, noCache) {
+  fs.readFile(file, (err, buf) => {
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Introuvable'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': noCache ? 'no-cache' : 'public, max-age=3600' });
+    res.end(buf);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  let p = decodeURIComponent(url.pathname);
+  if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
+  const q = url.searchParams;
+  try {
+    if (p === '/api/time') return json(res, 200, { t: Date.now() });
+    if (p === '/api/state' && req.method === 'GET') {
+      touch(q.get('cid'), q.get('role'), q.get('poste'));
+      return json(res, 200, view(q.get('role') === 'chef' ? 'chef' : 'operateur', q.get('poste')));
+    }
+    if (p === '/api/hello' && req.method === 'POST') {
+      const b = await readBody(req);
+      touch(String(b.cid || ''), b.role === 'chef' ? 'chef' : 'operateur', b.poste, Number(b.rtt));
+      return json(res, 200, { t: Date.now() });
+    }
+    if (p === '/api/events' && req.method === 'GET') {
+      const c = { cid: q.get('cid') || crypto.randomBytes(6).toString('hex'), role: q.get('role') === 'chef' ? 'chef' : 'operateur', poste: q.get('poste'), res };
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.write(`:${' '.repeat(2048)}\nretry: 1500\n\n`);
+      req.socket.setNoDelay(true);
+      sse.add(c);
+      touch(c.cid, c.role, c.poste);
+      sendTo(c, 'state', view(c.role, c.poste));
+      req.on('close', () => sse.delete(c));
+      if (c.role === 'chef') changed(); // les opérateurs voient le Chef connecté
+      return;
+    }
+    if (p === '/api/action' && req.method === 'POST') {
+      const b = await readBody(req);
+      const action = String(b.action || '');
+      const role = b.role === 'chef' ? 'chef' : 'operateur';
+      if (CHEF_ACTIONS.has(action) && role !== 'chef') return json(res, 403, { ok: false, msg: 'Réservé au Chef' });
+      touch(String(b.cid || ''), role, b.poste);
+      const r = act(action, b.args || {}, role);
+      return json(res, r.ok ? 200 : 400, { ...r, serverTime: Date.now() });
+    }
+    if (p.startsWith('/api/')) return json(res, 404, { ok: false, msg: 'API inconnue' });
+    if (PAGES[p]) return serveFile(res, path.join(PUBLIC_DIR, PAGES[p]), true);
+    const file = path.normalize(path.join(PUBLIC_DIR, p));
+    if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); res.end(); return; }
+    return serveFile(res, file, p.endsWith('.html'));
+  } catch (e) {
+    return json(res, 400, { ok: false, msg: e.message || 'Erreur' });
+  }
+});
+server.keepAliveTimeout = 65000;
+server.listen(PORT, HOST, () => console.log(`[showsync] V5 sur http://${HOST}:${PORT} — /chef et /operateur`));
+const bye = () => { save(); process.exit(0); };
+process.on('SIGTERM', bye);
+process.on('SIGINT', bye);

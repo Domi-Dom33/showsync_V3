@@ -1,4 +1,48 @@
-# ShowSync V5.1 — Look maquettes Chef / Operateur
-- /chef = Chef seul, bandeau Avant le show, pupitre + Prochain top, bouton unique
-- /operateur = Operateur seul, connexion 5 postes, GO TOP
-- /api/state contient tops + standby
+# ShowSync V5 — showsync.regiedom.fr
+
+Conduite de spectacle synchronisée. **Le serveur est l'horloge maître** : le show tourne sur le serveur
+(pas sur le poste Chef), chaque page calcule ses comptes à rebours avec l'heure du serveur — jamais celle du téléphone.
+Fonctionne en local comme en 4G.
+
+| URL | Page |
+|---|---|
+| `/` | Accueil : 2 cartes ENTRER COMME CHEF / ENTRER COMME OPÉRATEUR |
+| `/chef` | **Page Chef uniquement** (`public/chef.html`) |
+| `/operateur` | **Page Opérateur uniquement** (`public/operateur.html`) — le serveur n'envoie que les tops du poste |
+
+## Structure
+```
+server/server.js           serveur Node sans dépendance (horloge, moteur du show, SSE, API, sauvegarde)
+server/shows.default.json  shows de départ (clôture, Noël, Été) + tops « avant le show »
+public/*.html              les 3 pages prêtes à servir (HTML + CSS + JS intégrés)
+web/                       sources React/Tailwind des pages (look maquette An Limiè)
+deploy/deploy.sh           installation /opt/showsync + service systemd
+deploy/apache-showsync.conf  reverse proxy Apache (avec réglage SSE)
+```
+
+## Déployer
+```bash
+git pull
+sudo bash deploy/deploy.sh      # copie vers /opt/showsync et redémarre le service showsync
+```
+Puis tester https://showsync.regiedom.fr/chef et https://showsync.regiedom.fr/operateur.
+L'état (show choisi, éditions, tops lancés, standby…) est sauvegardé dans `/opt/showsync/data/state.json`.
+
+## Modifier les pages
+```bash
+cd web && npm install && npm run build   # régénère public/index.html, chef.html, operateur.html
+```
+
+## Règles de fonctionnement
+- **Bouton unique** « ▶ LANCER LE TOP SUIVANT » : lance les tops un par un, dans l'ordre.
+- **Lancer ce top** (sur un top précis) : le top part maintenant, ceux d'avant sont marqués passés, les suivants sont décalés du retard.
+- **AUTO** : les tops partent seuls à leur heure. **MANUEL** (✋ CHEF PREND LA MAIN) : à T-10 le chrono s'arrête et attend le Chef ;
+  « RELANCER LE TOP » repart de T-10 à T-0 puis repasse en AUTO. Les opérateurs voient « SHOW EN MANUEL ».
+- **Standby** : si un poste concerné n'a pas donné son standby à T-10, le show passe en MANUEL (option « Standby obligatoire » dans Synchronisation Serveur).
+  Le Chef peut valider un standby à la main en touchant le poste.
+- **Lancer test top** : un seul tour, premier top à 5 s puis un top toutes les 3 s ; fond Chef qui change à chaque top ; badge SHOW TEST. Le show réel n'est pas touché.
+- **Pause** fige les chronos (live et test), reprise sur le même bouton. **Stop** efface « TOP LANCÉ » (et arrête le test).
+- **Demander + de temps** (10 s → 5 min) : envoyé au Chef, qui accepte (le top et les suivants décalent) ou refuse.
+- Couleurs : jaune = test, orange = à 1 min, rouge = à 10 s. Alertes à 3 min et 1 min. Clignotement seulement les 10 dernières secondes, sur la carte qui reçoit le top.
+- **UTC** : Paris / Martinique / Martinique -1h / Martinique +1h — l'heure de début est lue dans ce fuseau.
+- **SYNC** : re-synchronise immédiatement tous les téléphones sur l'heure serveur. Voyants : vert = bien synchro, orange = décalage, rouge = déconnecté.

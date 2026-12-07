@@ -1,0 +1,258 @@
+import React, { useEffect, useRef, useState } from "react";
+import { AlertTriangle } from "lucide-react";
+import {
+  useShowSync, ShowState, Top, POSTES, DELAY_OPTIONS, nowEff, effTarget, diffSec, isHeld, isPendingTop,
+  fmtCountdown, fmtNegative, fmtHM, fmtClock, cellStyle, alertFor, QUALITY_UI, lsGet, lsSet,
+} from "./lib/core";
+
+/* ======================================================================
+   PAGE OPÉRATEUR — /operateur — UNIQUEMENT OPÉRATEUR
+   Pas de bandeau Avant le show, pas de pupitre, pas de menu Shows/EDIT/UTC,
+   pas de tops des autres postes (le serveur ne les envoie même pas).
+   ====================================================================== */
+export default function Operateur() {
+  const [poste, setPoste] = useState<string | null>(() => { const p = lsGet("showsync.poste"); return p && POSTES.includes(p) ? p : null; });
+  const choose = (p: string | null) => { lsSet("showsync.poste", p); setPoste(p); };
+  return poste ? <Connected key={poste} poste={poste} leave={() => choose(null)} /> : <Login onEnter={choose} />;
+}
+
+function Login({ onEnter }: { onEnter: (p: string) => void }) {
+  const [pending, setPending] = useState<string | null>(null);
+  return (
+    <div className="min-h-screen">
+      <div className="sticky top-0 z-40 bg-[#0b2f3a] text-white border-b border-cyan-900/20">
+        <header className="mx-auto max-w-[1100px] px-3 sm:px-5 py-3 flex items-center gap-3">
+          <div className="w-10 h-10 shrink-0 rounded-[10px] bg-cyan-500 text-white grid place-items-center font-black text-lg">🎧</div>
+          <h1 className="text-[clamp(16px,2.2vw,22px)] font-extrabold">ShowSync · Opérateur</h1>
+        </header>
+      </div>
+      <main className="mx-auto max-w-[1100px] px-3 sm:px-5 py-5">
+        <div className="mx-auto max-w-[560px] bg-white rounded-2xl border border-[var(--line)] shadow-sm p-5 sm:p-7 text-center">
+          <div className="text-4xl" aria-hidden="true">🎧</div>
+          <h2 className="text-2xl font-black mt-3">Connexion Opérateur</h2>
+          <p className="text-base font-bold mt-2">Choisis ton poste</p>
+          <div className="mt-5 grid gap-2">
+            {POSTES.map((op) => (
+              <button key={op} onClick={() => setPending(op)} className={`w-full px-4 py-4 rounded-2xl text-lg font-black border ${pending === op ? "bg-[#0b2f3a] text-white border-[#0b2f3a]" : "bg-white border-[var(--line)] hover:bg-[var(--surface-2)]"}`}>{op}</button>
+            ))}
+          </div>
+          <button onClick={() => pending && onEnter(pending)} disabled={!pending} className="mt-5 w-full bg-cyan-600 hover:bg-cyan-700 disabled:opacity-40 text-white px-4 py-4 rounded-2xl text-lg font-black">{pending ? `✅ ENTRER — ${pending}` : "ENTRER"}</button>
+          <p className="text-xs text-[var(--muted)] mt-3">Ton poste est mémorisé sur ce téléphone.</p>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function Connected({ poste, leave }: { poste: string; leave: () => void }) {
+  const sync = useShowSync("operateur", poste);
+  const { state: st, now, quality, act } = sync;
+  const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [openReq, setOpenReq] = useState<string | null>(null);
+  useEffect(() => { if (!msg) return; const id = window.setTimeout(() => setMsg(null), 4000); return () => window.clearTimeout(id); }, [msg]);
+
+  const run = async (a: string, args: any, ok?: string) => {
+    const r = await act(a, { ...args, poste });
+    setMsg(r.ok ? (ok ? { kind: "ok", text: ok } : null) : { kind: "err", text: r.msg || "Non envoyé" });
+  };
+
+  // Vibration au top (si le téléphone le permet)
+  const lastBuzz = useRef<string | null>(null);
+  useEffect(() => {
+    const id = st?.launched?.id;
+    if (id && id !== lastBuzz.current) { lastBuzz.current = id; try { navigator.vibrate?.([300, 120, 300]); } catch { /* */ } }
+  }, [st?.launched?.id]);
+
+  const q = QUALITY_UI[quality];
+  const tz = st?.tz || "Europe/Paris";
+  const chefOk = !!st?.chefConnected && quality !== "bad";
+
+  return (
+    <div className="min-h-screen">
+      {/* Barre haut simple */}
+      <div className="sticky top-0 z-40 border-b border-cyan-900/20 bg-[#0b2f3a] text-white">
+        <header className="mx-auto max-w-[1100px] px-3 sm:px-5 py-3 flex flex-wrap items-center gap-2 sm:gap-3">
+          <span className="font-black text-base sm:text-lg px-3 py-1.5 rounded-full bg-white/10 border border-white/20">Poste : {poste}</span>
+          <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-1 rounded-full border ${q.tone}`}><span aria-hidden="true">{q.dot}</span>Sync · {q.label}</span>
+          <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-1 rounded-full border ${chefOk ? "bg-emerald-100 text-emerald-700 border-emerald-200" : "bg-red-100 text-red-700 border-red-200"}`}><span aria-hidden="true">{chefOk ? "🟢" : "🔴"}</span>{chefOk ? "Chef connecté" : "Chef déconnecté"}</span>
+          <div className="ml-auto text-right">
+            <div className="mono text-[clamp(20px,3vw,28px)] leading-none font-bold tabular-nums">{fmtClock(now, tz)}</div>
+            <div className="text-[11px] text-cyan-200 font-semibold mt-0.5">Heure serveur</div>
+          </div>
+        </header>
+      </div>
+      {!st ? (
+        <main className="mx-auto max-w-[1100px] px-3 sm:px-5 py-8 text-center text-sm text-[var(--muted)]">Connexion au serveur…</main>
+      ) : (
+        <OperatorBody st={st} now={now} poste={poste} run={run} msg={msg} openReq={openReq} setOpenReq={setOpenReq} leave={leave} />
+      )}
+    </div>
+  );
+}
+
+function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: {
+  st: ShowState; now: number; poste: string; run: (a: string, args: any, ok?: string) => Promise<void>;
+  msg: { kind: "ok" | "err"; text: string } | null; openReq: string | null; setOpenReq: (v: string | null) => void; leave: () => void;
+}) {
+  const tz = st.tz;
+  const test = st.testActive;
+  const tops = st.tops; // déjà filtrés par le serveur : SES tops seulement
+  const ne = nowEff(st, now);
+  const d = (t: Top) => diffSec(t, st, now);
+  const liveHM = (t: Top) => fmtHM(effTarget(t, st, now), tz);
+  const realHM = (t: Top) => fmtHM(t.base, tz);
+  const doneByMe = (t: Top) => !!st.done[t.id]?.[poste];
+  const standbyOk = (t: Top) => !!st.standby[t.id]?.[poste];
+
+  // GO TOP : le dernier top lancé pour mon poste tant que je n'ai pas fait « TOP FAIT », sinon mon prochain top.
+  const firedMine = tops.filter((t) => st.fired[t.id]).sort((a, b) => st.fired[b.id] - st.fired[a.id]);
+  const lastFired = firedMine[0];
+  const pending = tops.filter((t) => isPendingTop(t, st));
+  const go: Top | undefined = lastFired && !doneByMe(lastFired) ? lastFired : pending[0];
+  const goLaunched = !!(go && st.fired[go.id]);
+  const goDiff = go ? (goLaunched ? -Math.floor((ne - st.fired[go.id]) / 1000) : d(go)) : 0;
+  const goHeld = isHeld(go, st);
+  const goWindow = !!go && !goLaunched && !goHeld && !st.paused && goDiff >= 0 && goDiff <= 10;
+  const following = pending.filter((t) => t.id !== go?.id);
+  const finished = tops.filter((t) => t.id !== go?.id && (st.fired[t.id] || st.skipped[t.id]));
+
+  const delayBadge = (topId: string) => {
+    const list = st.delays.filter((x) => x.topId === topId);
+    const p = list.find((x) => x.status === "pending");
+    if (p) return <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">⏳ Demande +{p.label} envoyée au Chef</span>;
+    const last = list[list.length - 1];
+    if (last?.status === "accepted") return <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">✅ +{last.label} accepté par le Chef</span>;
+    if (last?.status === "refused") return <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">❌ +{last.label} refusé</span>;
+    return null;
+  };
+  const delayButton = (t: Top) => {
+    const isPend = st.delays.some((x) => x.topId === t.id && x.status === "pending");
+    const open = openReq === t.id;
+    return (
+      <div className="w-full">
+        <button onClick={() => setOpenReq(open ? null : t.id)} disabled={isPend} className={`w-full py-3 rounded-xl text-sm font-black ${isPend ? "bg-amber-100 text-amber-800" : "bg-white border border-[var(--line)] hover:bg-[var(--surface-2)]"}`}>⏱ Demander + de temps{isPend ? " — en attente du Chef" : ""}</button>
+        {open && !isPend && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {DELAY_OPTIONS.map((o) => <button key={o.sec} onClick={() => { setOpenReq(null); run("delayRequest", { topId: t.id, sec: o.sec }, `Demande +${o.label} envoyée au Chef.`); }} className="px-3 py-2 rounded-full text-sm font-bold bg-[#0b2f3a] text-white">+{o.label}</button>)}
+          </div>
+        )}
+        <div className="mt-1.5">{delayBadge(t.id)}</div>
+      </div>
+    );
+  };
+  const timeCells = (t: Top, diff: number) => (
+    <div className="flex flex-col gap-1 shrink-0 min-w-[86px]">
+      <span className="mono text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)] text-center">{realHM(t)}</span>
+      <span className="mono text-sm font-bold px-2 py-1 rounded border text-center" style={cellStyle(diff, test)}>{st.settings.showReal || test ? liveHM(t) : `TEST ${liveHM(t)}`}</span>
+    </div>
+  );
+
+  return (
+    <main className="mx-auto max-w-[1100px] px-3 sm:px-5 py-4 sm:py-5 space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm text-[var(--muted)] [overflow-wrap:anywhere] flex-1">{st.show.name} · {st.show.dateLabel} · Début {st.show.start}</p>
+        {test && <span className="text-xs font-black px-2.5 py-1.5 rounded-full bg-[#ffb020] text-black">🧪 SHOW TEST</span>}
+        <button onClick={leave} className="px-3 py-1.5 rounded-full text-xs font-bold border border-[var(--line)] bg-white">↩ Changer de poste</button>
+      </div>
+      {st.mode === "manuel" ? (
+        <div className="rounded-2xl bg-red-100 border-2 border-red-400 text-red-900 px-4 py-3.5 font-black text-sm sm:text-base">✋ SHOW EN MANUEL — Le Chef a repris la main, plus en AUTO</div>
+      ) : (
+        <div className="rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3.5 font-black text-sm sm:text-base">🔁 SHOW EN AUTO — enchaînement automatique</div>
+      )}
+      {st.paused && <div className="rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 px-4 py-3 font-black text-sm">⏸ PAUSE — chronos figés par le Chef</div>}
+      {msg && <p className={`text-sm font-bold ${msg.kind === "ok" ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
+
+      {go ? (
+        <article className={`rounded-2xl border p-5 sm:p-6 shadow-sm ${goWindow ? "top-launched" : goLaunched ? "bg-red-50 border-red-300" : "border-[var(--line)] bg-white"} ${goHeld ? "border-red-300 bg-red-50" : ""}`}>
+          <div className="flex flex-wrap justify-between items-start gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-black tracking-widest px-3 py-1.5 rounded-full bg-[#0b2f3a] text-white">🔴 GO TOP</span>
+            {goHeld && <span className="inline-flex items-center gap-1 text-xs font-black px-3 py-1.5 rounded-full bg-red-100 text-red-800 border border-red-300">⏸ T-10 — EN ATTENTE DU CHEF</span>}
+            <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${goLaunched ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{goLaunched ? "🔴 TOP LANCÉ" : "PROCHAIN"}</span>
+          </div>
+          {!goLaunched && !goHeld && alertFor(goDiff) === "3min" && <div className="mt-4 rounded-xl bg-yellow-100 border border-yellow-400 text-yellow-900 px-4 py-3 font-bold text-sm sm:text-base">⚠ Dans 3 min — prépare-toi</div>}
+          {!goLaunched && !goHeld && alertFor(goDiff) === "1min" && <div className="mt-4 rounded-xl bg-orange-100 border border-orange-400 text-orange-900 px-4 py-3 font-bold text-sm sm:text-base">🔶 Dans 1 min — prêt ?</div>}
+          <div className="mt-4 flex flex-wrap items-end gap-x-4 gap-y-1">
+            <span className="mono text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)]">{realHM(go)}</span>
+            <span className="mono text-sm font-bold px-2 py-1 rounded border" style={cellStyle(goDiff, test)}>{liveHM(go)}</span>
+            <span className="text-xs text-[var(--muted)]">heure prévue en gris · heure du top en couleur</span>
+          </div>
+          <h3 className="text-[clamp(26px,5vw,40px)] font-black leading-tight mt-3 [overflow-wrap:anywhere]">{go.title}</h3>
+          <p className="text-sm sm:text-base text-[var(--muted)] mt-2 [overflow-wrap:anywhere]">{go.note ? `${go.note} · ` : ""}Poste : {poste} · {go.owner}</p>
+          {goHeld ? (
+            <div className="mt-5 text-center rounded-xl bg-white border-2 border-red-300 py-5 px-3">
+              <div className="font-black leading-none text-red-700" style={{ fontSize: "clamp(34px,8vw,60px)" }}>⏸ T-10</div>
+              <p className="mt-2 text-sm font-bold text-red-700">Chrono stoppé à T-10 — le Chef va relancer</p>
+            </div>
+          ) : goWindow ? (
+            <div className="mt-5 text-center rounded-xl bg-[#0b2f3a] text-white py-5 px-3">
+              <div className="mono font-black tabular-nums leading-none" style={{ fontSize: "clamp(56px,14vw,110px)", color: "#ff5a5a" }}>T-{goDiff}</div>
+              <p className="mt-2 text-sm font-bold text-white/80">GO dans {goDiff}s</p>
+            </div>
+          ) : goLaunched ? (
+            <div className="mt-5 text-center rounded-xl bg-[var(--accent)] text-white py-5 px-3">
+              <div className="font-black leading-none" style={{ fontSize: "clamp(40px,9vw,72px)" }}>🔴 GO TOP !</div>
+              <p className="mono font-black tabular-nums mt-2" style={{ fontSize: "clamp(28px,6vw,48px)" }}>{fmtNegative(goDiff)}</p>
+              <p className="mt-2 text-sm font-bold">TOP LANCÉ — À TOI !</p>
+            </div>
+          ) : (
+            <p className={`mono font-black tabular-nums leading-none mt-5 rounded-xl px-3 py-2 inline-block`} style={{ fontSize: "clamp(40px,10vw,72px)", ...(goDiff <= 60 || test ? cellStyle(goDiff, test) : {}) }}>{fmtCountdown(goDiff)}</p>
+          )}
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <button onClick={() => run("standby", { topId: go.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(go) || goLaunched} className={`w-full py-4 rounded-2xl text-lg font-black ${standbyOk(go) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"}`}>{standbyOk(go) ? "✅ STANDBY DONNÉ" : "STANDBY"}</button>
+            <button onClick={() => run("done", { topId: go.id }, "TOP FAIT envoyé.")} disabled={!goLaunched || doneByMe(go)} className="w-full py-4 rounded-2xl text-lg font-black bg-[#111827] text-white disabled:opacity-40">✅ TOP FAIT</button>
+          </div>
+          <div className="mt-3">{!goLaunched && delayButton(go)}</div>
+          <p className="mt-2 text-xs text-[var(--muted)]">Standby : {standbyOk(go) ? "✅ donné" : (st.missing[go.id] || []).includes(poste) ? `❌ manquant${st.settings.requireStandby ? " — le Chef reprend la main" : ""}` : "⏳ en attente"}</p>
+          {goHeld && st.hold?.reason === "standby" && <p className="mt-1 text-xs font-bold text-red-600 flex items-center gap-1"><AlertTriangle size={13} /> Standby manquant : le Chef a repris la main.</p>}
+        </article>
+      ) : (
+        <p className="bg-white rounded-2xl border border-[var(--line)] p-5 text-sm">Aucun top pour le poste {poste}.</p>
+      )}
+
+      {following.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="font-extrabold text-lg pt-2">À venir</h3>
+          {following.map((t) => {
+            const diff = d(t); const alert = alertFor(diff);
+            return (
+              <article key={t.id} className="bg-white rounded-xl border border-[var(--line)] p-3 sm:p-4 shadow-sm">
+                {alert === "3min" && <div className="mb-2 rounded-lg bg-yellow-100 border border-yellow-400 text-yellow-900 px-3 py-2 font-bold text-xs sm:text-sm">⚠ Dans 3 min — prépare-toi</div>}
+                {alert === "1min" && <div className="mb-2 rounded-lg bg-orange-100 border border-orange-400 text-orange-900 px-3 py-2 font-bold text-xs sm:text-sm">🔶 Dans 1 min — prêt ?</div>}
+                <div className="flex flex-wrap items-center gap-3">
+                  {timeCells(t, diff)}
+                  <div className="min-w-[160px] flex-1">
+                    <p className="font-extrabold leading-tight [overflow-wrap:anywhere]">{t.title}</p>
+                    <p className="text-xs text-[var(--muted)] mt-1 [overflow-wrap:anywhere]">{t.note ? `${t.note} · ` : ""}{t.owner}</p>
+                    <p className="text-xs mt-1 text-[var(--muted)]">Standby : {standbyOk(t) ? "✅ donné" : "⏳ en attente"}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="mono text-lg font-black tabular-nums">{isHeld(t, st) ? "T-10" : fmtNegative(diff)}</p>
+                    <p className="text-[11px] text-[var(--muted)]">compte à rebours</p>
+                  </div>
+                  <button onClick={() => run("standby", { topId: t.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(t)} className={`shrink-0 px-4 py-2.5 rounded-full text-sm font-black ${standbyOk(t) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white"}`}>{standbyOk(t) ? "✅ STANDBY" : "STANDBY"}</button>
+                </div>
+                <div className="mt-3">{delayButton(t)}</div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {finished.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="font-extrabold text-lg pt-2">Terminés</h3>
+          {finished.map((t) => (
+            <article key={t.id} className="bg-white rounded-xl border border-[var(--line)] p-3 sm:p-4 opacity-75">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="mono text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)]">{realHM(t)}</span>
+                <p className="font-extrabold leading-tight flex-1 min-w-[160px] [overflow-wrap:anywhere]">{t.title}</p>
+                <span className={`text-xs font-black px-3 py-1.5 rounded-full ${doneByMe(t) ? "bg-emerald-100 text-emerald-700" : st.skipped[t.id] ? "bg-[var(--surface-2)] text-[var(--muted)]" : "bg-red-100 text-red-700"}`}>{doneByMe(t) ? "✅ TOP FAIT" : st.skipped[t.id] ? "Passé" : "Lancé"}</span>
+                {st.fired[t.id] && !doneByMe(t) && <button onClick={() => run("done", { topId: t.id })} className="px-3 py-1.5 rounded-full text-xs font-black bg-[#111827] text-white">TOP FAIT</button>}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}
