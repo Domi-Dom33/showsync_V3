@@ -159,16 +159,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
       {/* ================= BANDEAU FIXE HAUT — CHEF UNIQUEMENT ================= */}
       <div ref={hdrRef} style={{ top: "var(--safe-area-inset-top)" }} className="sticky z-40 border-b border-[var(--line)] bg-white/95 backdrop-blur">
         <header>
-          <div className="bg-[#111827] text-white">
-            <div className="mx-auto max-w-[1500px] px-3 sm:px-5 py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm font-bold">
-              <span>SHOWSYNC</span>
-              <span className="inline-flex items-center gap-1.5" title="Voyant serveur"><span aria-hidden="true">{qUi.dot}</span> Serveur {quality === "ok" ? "connecté" : quality === "warn" ? "décalage" : "déconnecté"}</span>
-              <span>{clients.count} client{clients.count > 1 ? "s" : ""} connecté{clients.count > 1 ? "s" : ""}</span>
-              <span className="mono">horloge serveur {fmtClock(now, tz)}</span>
-              <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${test ? "bg-[#ffb020] text-black" : "bg-emerald-500 text-white"}`}>{test ? "SHOW TEST" : "SHOW LIVE"}{st.paused ? " · PAUSE" : ""}</span>
-              <span className="ml-auto px-2 py-1 rounded-full bg-[var(--accent)] text-white text-[11px] font-black">PAGE CHEF</span>
-            </div>
-          </div>
           <div className="mx-auto max-w-[1500px] px-3 sm:px-5 py-3 flex flex-wrap items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 shrink-0 rounded-[10px] bg-[var(--accent)] text-white grid place-items-center font-black text-lg">S</div>
@@ -177,6 +167,8 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                 <p className="text-[13px] text-[var(--muted)] mt-1 [overflow-wrap:anywhere]">{st.show.dateLabel} · top départ prévu {displayStart} · UTC : {st.zoneLabel}{test ? " · 🧪 SHOW TEST" : ""}</p>
               </div>
             </div>
+            <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${test ? "bg-[#ffb020] text-black" : "bg-emerald-500 text-white"}`}>{test ? "SHOW TEST" : "SHOW LIVE"}{st.paused ? " · PAUSE" : ""}</span>
+            <span className="px-2 py-1 rounded-full bg-[var(--accent)] text-white text-[11px] font-black">PAGE CHEF</span>
             {/* Boutons Shows / EDIT / UTC / Synchronisation : toujours sur la même ligne */}
             <div className="flex flex-nowrap items-center gap-2 sm:gap-3">
             {/* Shows : choisir / importer / exporter JSON */}
