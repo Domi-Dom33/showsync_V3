@@ -193,11 +193,7 @@ function setPaused(p, now) {
   rt.paused = false; rt.pausedAt = null; rt.pausedFor = null;
 }
 function startTest(now) {
-  if (db.rt.paused) setPaused(false, now);
-  test = { anchor: now + TEST_FIRST_MS, fired: {}, launched: null, done: {}, standby: {}, lastFireAt: null };
-}
-function startTestReal(now) {
-  // Test aux temps réels : les tops gardent leurs délais prévus, ancrés sur maintenant (tops « avant le show » ignorés).
+  // Show test : les tops partent avec les délais prévus du show, ancrés sur maintenant (tops « avant le show » ignorés).
   if (db.rt.paused) setPaused(false, now);
   const prog = buildTops().filter((t) => !t.pre);
   const first = prog.length ? prog[0].offset : 0;
@@ -214,24 +210,16 @@ function tick() {
   if (rt.paused) return;
   const tops = buildTops();
   if (test) {
-    if (test.real) {
-      const mine = tops.filter((t) => !t.pre);
-      let firedOne = false;
-      for (const top of mine) {
-        if (test.fired[top.id]) continue;
-        if (test.anchor + top.offset * 1000 <= now) {
-          test.fired[top.id] = now; test.launched = { id: top.id, at: now }; test.lastFireAt = now; firedOne = true;
-        } else break;
-      }
-      if (firedOne) { changed(); return; }
-      if (mine.every((top) => test.fired[top.id]) && (!test.lastFireAt || now - test.lastFireAt > 10000)) { stopTest(); changed(); }
-      return;
+    const mine = tops.filter((t) => !t.pre);
+    let firedOne = false;
+    for (const top of mine) {
+      if (test.fired[top.id]) continue;
+      if (test.anchor + top.offset * 1000 <= now) {
+        test.fired[top.id] = now; test.launched = { id: top.id, at: now }; test.lastFireAt = now; firedOne = true;
+      } else break;
     }
-    const nxt = tops.find((t) => !test.fired[t.id]);
-    if (!nxt) { if (!test.lastFireAt || now - test.lastFireAt > TEST_STEP_MS) { stopTest(); changed(); } return; }
-    if (test.anchor + nxt.index * TEST_STEP_MS <= now) {
-      test.fired[nxt.id] = now; test.launched = { id: nxt.id, at: now }; test.lastFireAt = now; changed();
-    }
+    if (firedOne) { changed(); return; }
+    if (mine.every((top) => test.fired[top.id]) && (!test.lastFireAt || now - test.lastFireAt > 10000)) { stopTest(); changed(); }
     return;
   }
   if (rt.run !== 'live' || rt.hold) return;
@@ -288,12 +276,8 @@ function view(role, poste) {
   const z = zoneInfo();
   let fired = db.rt.fired, launched = db.rt.launched, done = db.rt.done, standby = db.rt.standby;
   if (test) {
-    if (test.real) {
-      for (let i = tops.length - 1; i >= 0; i--) if (tops[i].pre) tops.splice(i, 1);
-      tops.forEach((t) => { t.target = test.anchor + t.offset * 1000; });
-    } else {
-      tops.forEach((t) => { t.target = test.anchor + t.index * TEST_STEP_MS; });
-    }
+    for (let i = tops.length - 1; i >= 0; i--) if (tops[i].pre) tops.splice(i, 1);
+    tops.forEach((t) => { t.target = test.anchor + t.offset * 1000; });
     ({ fired, launched, done, standby } = test);
   }
   const nxt = tops.find((t) => !fired[t.id] && !(test ? false : db.rt.skipped[t.id]));
@@ -437,7 +421,7 @@ function act(action, a, from) {
       break;
     }
     case 'test': if (test) stopTest(); else startTestReal(now); break;
-    case 'testReal': if (test && test.real) stopTest(); else startTestReal(now); break;
+    case 'testReal': if (test) stopTest(); else startTest(now); break;
     case 'sync': {
       lastSync = { at: now };
       for (const c of sse) sendTo(c, 'resync', { t: now });
