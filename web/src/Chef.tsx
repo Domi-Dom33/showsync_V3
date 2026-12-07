@@ -205,13 +205,11 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </div>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : à T-10, si un poste concerné n'a pas donné son standby, le Chef reprend la main. Décoché : les tops partent sans vérification."><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> ⏺ Standby obligatoire</label>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : les tops partent seuls à l'heure prévue. Décoché : tout se lance à la main."><input type="checkbox" checked={st.settings.showDay} onChange={(e) => run("setting", { key: "showDay", value: e.target.checked })} /> 🎬 Jour du show</label>
-            </div>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
+
               <button onClick={() => run("test")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${test ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{test ? "🔴 SHOW TEST EN COURS - ARRÊTER" : "🧪 LANCER SHOW TEST"}</button>
               <button onClick={() => run("testReal")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${st.testReal ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{st.testReal ? "🔴 TEST TEMPS RÉELS - ARRÊTER" : "⏱️ TEST AUX TEMPS RÉELS"}</button>
-              <button onClick={() => run("testReal")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${st.testReal ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{st.testReal ? "🔴 TEST TEMPS RÉELS - ARRÊTER" : "⏱️ TEST AUX TEMPS RÉELS"}</button>
               <button onClick={toggleFullscreen} className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-full bg-[var(--surface-2)] border border-[var(--line)] hover:bg-white"><Maximize size={14} /> {fullscreen ? "Quitter plein écran" : "Plein écran"}</button>
-              <div className="text-right">
+              <div className="ml-auto text-right">
                 <div className="mono text-[clamp(20px,3vw,32px)] leading-none font-bold tabular-nums">{fmtClock(now, tz)}</div>
                 <div className={`text-[11px] font-semibold flex items-center justify-end gap-1 mt-1 ${quality === "ok" ? "text-emerald-600" : quality === "warn" ? "text-amber-600" : "text-red-600"}`}><span aria-hidden="true">{qUi.dot}</span> Heure serveur · {quality === "bad" ? "Serveur injoignable" : quality === "warn" ? "Décalage" : "Serveur OK"} {st.paused && <span className="text-amber-600">· Pause</span>}</div>
               </div>
