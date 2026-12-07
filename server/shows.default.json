@@ -30,6 +30,21 @@
         { "id": "ete-2", "offset": 80, "title": "Son 2 · Été — Plage", "owner": "Régie son", "duration": 95, "color": "#0f9d63", "note": "Transition douce", "operators": ["Régie", "Scène-Son"] },
         { "id": "ete-3", "offset": 175, "title": "Son 3 · Été — Final", "owner": "Régie son", "duration": 120, "color": "#2563eb", "note": "TOP final", "operators": ["Régie", "Éclairage"] }
       ]
+    },
+    {
+      "id": "boucans-2026", "name": "BOUCANS DE LA BAIE 2026", "dateLabel": "Mercredi 30 décembre", "dateShort": "Mercredi 30 déc", "start": "19:00",
+      "prog": [
+        { "id": "bldb-1", "offset": 0, "title": "Concert Papa Tank", "owner": "Jean-Emmanuel", "duration": 3900, "color": "#e01f2d", "note": "Savane · 65 min", "operators": ["Scène-Son", "Éclairage"] },
+        { "id": "bldb-2", "offset": 3900, "title": "Fin du concert Papa Tank", "owner": "Jean-Emmanuel", "duration": 60, "color": "#111827", "note": "Fin savane", "operators": ["Scène-Son", "Éclairage"] },
+        { "id": "bldb-3", "offset": 3960, "title": "Départ savane → régie Malecon", "owner": "Manuel", "duration": 1140, "color": "#2563eb", "note": "Jean-Emmanuel Émile (animateur) + Manuel Charloton (régisseur général)", "operators": ["Coordination"] },
+        { "id": "bldb-4", "offset": 5100, "title": "Arrivée régie Malecon · check des équipes", "owner": "Manuel", "duration": 240, "color": "#f5b301", "note": "Vérif équipes + talkback + autorisation tir", "operators": ["Régie", "Pyro", "Éclairage", "Coordination"] },
+        { "id": "bldb-5", "offset": 5340, "title": "Extinction éclairage de la ville", "owner": "Manuel", "duration": 60, "color": "#111827", "note": "Black-out ville, prêt pour le tir", "operators": ["Éclairage", "Régie"] },
+        { "id": "bldb-6", "offset": 5400, "title": "Bande son + feu d'artifice", "owner": "Manuel", "duration": 960, "color": "#e01f2d", "note": "16 minutes · synchro son + pyro", "operators": ["Pyro", "Régie", "Coordination"] },
+        { "id": "bldb-7", "offset": 6360, "title": "Fin du feu d'artifice", "owner": "Manuel", "duration": 60, "color": "#111827", "note": "Sécurisation zone de tir", "operators": ["Pyro", "Coordination"] },
+        { "id": "bldb-8", "offset": 6420, "title": "Allumage éclairage de la ville", "owner": "Manuel", "duration": 780, "color": "#f5b301", "note": "Remise lumière + préparation scène concert", "operators": ["Éclairage", "Régie"] },
+        { "id": "bldb-9", "offset": 7200, "title": "Concert Misié Sadik Dominique Coco", "owner": "Jean-Emmanuel", "duration": 7200, "color": "#2563eb", "note": "2 heures · Malecon", "operators": ["Scène-Son", "Éclairage", "Coordination"] },
+        { "id": "bldb-10", "offset": 14400, "title": "Fin du concert", "owner": "Jean-Emmanuel", "duration": 60, "color": "#111827", "note": "Fin du show 23h00", "operators": ["Scène-Son", "Éclairage", "Coordination"] }
+      ]
     }
   ]
 }
