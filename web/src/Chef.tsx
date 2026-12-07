@@ -199,12 +199,13 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                       <div key={op} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-sm"><span className="font-bold">{op}</span><span className={`inline-flex items-center gap-1.5 text-xs font-black px-2 py-1 rounded-full border ${u.tone}`}><span aria-hidden="true">{u.dot}</span>{p?.connected ? `${u.label} · ±${Math.round((p.rtt ?? 0) / 2)} ms` : "Absent"}</span></div>
                     ); })}
                   </div>
-                  <label className="mt-3 flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> Standby obligatoire (sinon le Chef reprend la main à T-10)</label>
+
                   <button onClick={() => run("sync", {}, "📡 Synchro envoyée à tout le monde")} className="mt-3 w-full px-3 py-3 rounded-xl text-sm font-black bg-[var(--accent)] text-white">🔄 SYNC — SYNCHRONISER TOUT LE MONDE</button>
                   <p className="mt-2 text-xs text-[var(--muted)]">Heure donnée par le serveur — jamais celle du téléphone. Le show tourne sur le serveur : Chef et Opérateurs affichent la même heure, en local comme en 4G.</p>
                 </div>
               )}
             </div>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : à T-10, si un poste concerné n'a pas donné son standby, le Chef reprend la main. Décoché : les tops partent sans vérification."><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> ⏺ Standby obligatoire</label>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : les tops partent seuls à l'heure prévue. Décoché : tout se lance à la main."><input type="checkbox" checked={st.settings.showDay} onChange={(e) => run("setting", { key: "showDay", value: e.target.checked })} /> 🎬 Jour du show</label>
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-2">
