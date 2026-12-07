@@ -17,7 +17,7 @@ export type ShowState = {
   fired: Record<string, number>; skipped: Record<string, number>;
   done: Record<string, Record<string, number>>; standby: Record<string, Record<string, { at: number; by: string }>>;
   missing: Record<string, string[]>; nextIndex: number | null; chronoStart: number | null;
-  settings: { showReal: boolean; boucans: boolean; requireStandby: boolean };
+  settings: { showReal: boolean; boucans: boolean; requireStandby: boolean; showDay: boolean };
   lastSync: { at: number } | null; chefConnected: boolean;
   tops: Top[]; delays: Delay[];
   // Chef uniquement
