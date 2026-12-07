@@ -167,8 +167,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                 <p className="text-[13px] text-[var(--muted)] mt-1 [overflow-wrap:anywhere]">{st.show.dateLabel} · top départ prévu {displayStart} · UTC : {st.zoneLabel}{test ? " · 🧪 SHOW TEST" : ""}</p>
               </div>
             </div>
-            <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${test ? "bg-[#ffb020] text-black" : "bg-emerald-500 text-white"}`}>{test ? "SHOW TEST" : "SHOW LIVE"}{st.paused ? " · PAUSE" : ""}</span>
-            <span className="px-2 py-1 rounded-full bg-[var(--accent)] text-white text-[11px] font-black">PAGE CHEF</span>
             {/* Boutons Shows / EDIT / UTC / Synchronisation : toujours sur la même ligne */}
             <div className="flex flex-nowrap items-center gap-2 sm:gap-3">
             {/* Shows : choisir / importer / exporter JSON */}
