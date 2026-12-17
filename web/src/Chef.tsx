@@ -371,7 +371,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               </div>
   );
   const goBanner = st.go && <div className="bg-emerald-600 text-white text-center text-base font-black py-2 px-3">▶ GO SHOW dans <span className="mono">{goSec}</span> s — {st.go.title}{st.paused ? " · en pause" : ""} <button onClick={() => run(test ? "reset" : "stop")} className="ml-3 px-3 py-1 rounded-full bg-white text-[#111827] text-sm">Annuler</button></div>;
-  const givenBanner = given && given.by !== "chef" && !st.paused && <div data-given className="shrink-0 bg-emerald-600 text-white text-center text-base font-black py-2 px-3">{given.by === "fin" ? "⚡ FIN OK, ON ENCHAÎNE" : `🎯 ${given.by.toUpperCase()} A DONNÉ LE GO`} — <span className="mono">T-{Math.max(0, nextDiff)}</span> · {givenTop!.title}</div>;
+  const givenBanner = given && given.by !== "chef" && !st.paused && <div data-given className="shrink-0 bg-emerald-600 text-white text-center text-base font-black py-2 px-3">{given.by === "fin" ? "⚡ FIN OK, ON ENCHAÎNE" : given.auto ? `🎯 ${given.by.toUpperCase()} EST PRÊT, ÇA PART TOUT SEUL` : `🎯 ${given.by.toUpperCase()} A DONNÉ LE GO`} — <span className="mono">T-{Math.max(0, nextDiff)}</span> · {givenTop!.title}</div>;
   const pauseBanner = st.paused && !testWaiting && <div className="shrink-0 bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">⏸ PAUSE depuis <span data-pause className="mono">{fmtHMSS(pauseSec(st, now))}</span> — les tops à venir se décalent d'autant</div>;
   const freeCard = freeWaiting.length > 0 && (
             <div className="bg-white rounded-2xl border border-emerald-300 shadow-sm p-4 sm:p-5">
@@ -617,6 +617,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                     <div className="min-w-[150px] flex-1">
                       <p className="font-bold leading-tight [overflow-wrap:anywhere]">{p.title} {p.custom && <span className="text-[11px] bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full ml-1">ajouté</span>}{p.mark && <span className="text-[11px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full ml-1">📌 note</span>}{p.free && <span className="text-[11px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full ml-1">sans temps</span>}</p>
                       <p className="text-xs text-[var(--muted)]">{p.owner}{p.note ? ` · ${p.note}` : ""} · {p.operators.join(", ") || "aucun poste"}{p.free || p.mark ? "" : ` · ${fmtDur(p.duration)}`}</p>
+                      {p.goBy && pend && <p data-pret className={`text-xs font-bold mt-0.5 ${st.standby[p.id]?.[p.goBy] && st.standby[p.id][p.goBy].by !== "chef" ? "text-emerald-700" : "text-[var(--muted)]"}`}>{st.standby[p.id]?.[p.goBy] && st.standby[p.id][p.goBy].by !== "chef" ? `✅ ${p.goBy} prêt : part tout seul` : `S'arrête à T-10 sans standby de ${p.goBy}`}</p>}
                       <div className="mt-1">{delayBadge(p.id)}</div>
                     </div>
                     {p.free && pend && <button onClick={(e) => { e.stopPropagation(); giveTop(p); }} className="text-xs font-black px-3 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap">📣 Donner le top</button>}

@@ -180,6 +180,10 @@ function launcherOf(tops, t) {
   const g = t.goBy ? t : tops.find((x) => x.goBy && isPending(x) && sameTime(x, t));
   return g ? g.goBy : null;
 }
+// Le poste qui a le GO a déjà donné son standby (ou FIN OK, qui en vaut un) : son top ne s'arrête pas à T-10.
+// Un standby validé par le Chef ne compte pas : il ne vaut pas le GO de ce poste.
+const goReady = (tops, t) => tops.filter((x) => x.goBy && isPending(x) && (x.id === t.id || sameTime(x, t)))
+  .every((x) => { const s = (db.rt.standby[x.id] || {})[x.goBy]; return s && s.by !== 'chef'; });
 /* Enchaînement : ce top part dès que les postes du top d'avant ont donné FIN OK (T-10 puis GO), en AUTO comme en Chef,
    sans standby. Seule la pause l'arrête. FIN OK pas encore donné à T-10 : il l'attend. */
 const chained = (tops, t) => !!t && !launcherOf(tops, t) && (t.chain || tops.some((x) => x.chain && isPending(x) && sameTime(x, t)));
@@ -419,6 +423,9 @@ function tick() {
   if (!nxt) return;
   const rem = nxt.target - now;
   if (rem <= 10000 && rem > -SKIP_LATE_MS) {
+    if (launcherOf(tops, nxt) && !isArmed(tops, nxt) && goReady(tops, nxt)) { // il passe T-10 tout seul, le poste peut encore le retenir
+      rt.armed = nxt.id; rt.goFrom = { topId: nxt.id, by: launcherOf(tops, nxt), at: now, auto: true }; changed();
+    }
     const by = launcherOf(tops, nxt), suite = chained(tops, nxt);
     if ((by || (suite ? waitFin(tops, nxt).length : rt.mode === 'manuel')) && !isArmed(tops, nxt)) { rt.hold = { topId: nxt.id, index: nxt.index, start: nxt.target - 10000, reason: by ? 'poste' : suite ? 'fin' : 'manuel', by }; changed(); return; }
     if (!rt.checked[nxt.id]) {
@@ -473,7 +480,7 @@ function currentView(tops) {
   const hole = nxt && nxt.offset - (c.offset + c.duration) >= 1;
   const fins = Object.values(db.rt.fin[c.id] || {}).map((x) => x.at);
   const deadAt = !hole || finMissing(c).length ? null : fins.length ? Math.max(...fins) : end;
-  return { deadAt, suite: nxt && nxt.chain && !launcherOf(tops, nxt) ? nxt.title : null, topId: c.id, title: c.title, at: c.target, endAt: nxt ? Math.min(end, nxt.target) : end, need: db.rt.fired[c.id] ? c.operators : [], fin: db.rt.fin[c.id] || {} };
+  return { deadAt, suite: nxt && nxt.chain && !launcherOf(tops, nxt) ? nxt.title : null, auto: nxt && nxt.goBy ? { poste: nxt.goBy, title: nxt.title } : null, topId: c.id, title: c.title, at: c.target, endAt: nxt ? Math.min(end, nxt.target) : end, need: db.rt.fired[c.id] ? c.operators : [], fin: db.rt.fin[c.id] || {} };
 }
 // Décompte GO SHOW en cours : envoyé à TOUS les postes, concernés ou non par le premier top
 function goView(tops, fired) {
@@ -794,10 +801,17 @@ function act(action, a, from) {
       relaunch(tops, now, a.poste);
       break;
     }
+    case 'standbyOff': { // le poste qui a le GO retire son standby : son top s'arrêtera de nouveau à T-10
+      const t = byId(a.topId);
+      if (!t || t.goBy !== a.poste || !isPending(t) || isArmed(tops, t)) return { ok: false, msg: 'Trop tard : utilise RETENIR' };
+      if (rt.standby[t.id]) delete rt.standby[t.id][a.poste];
+      break;
+    }
     case 'holdTop': { // pendant son T-10, ce poste peut encore retenir le top : retour à T-10, en attente
       const t = byId(a.topId), n = nextTop(tops);
       if (test || rt.paused || rt.hold || !t || !n || !isArmed(tops, n) || !isArmed(tops, t) || goView(tops, rt.fired) || launcherOf(tops, n) !== a.poste) return { ok: false, msg: 'Trop tard pour retenir' };
       shiftFrom(tops, n.index, now + 10000 - n.target);
+      for (const x of tops) if (isPending(x) && x.goBy === a.poste && sameTime(x, n) && rt.standby[x.id]) delete rt.standby[x.id][a.poste]; // il reprend la main
       rt.armed = null; rt.goFrom = null;
       rt.hold = { topId: n.id, index: n.index, start: now, reason: 'poste', by: a.poste, retenu: true };
       break;

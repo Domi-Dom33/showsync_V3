@@ -13,14 +13,14 @@ export type ShowState = {
   zone: string; zoneLabel: string; tz: string; sections: string[]; postes: string[];
   mode: "auto" | "manuel"; run: "live" | "stopped"; testActive: boolean; testReal: boolean; paused: boolean; pausedAt: number | null;
   hold: { topId: string; index: number; start: number; reason: "manuel" | "standby" | "poste" | "fin"; by?: string | null; retenu?: boolean; wait?: string[] } | null;
-  launcher: string | null; given: { topId: string; by: string; at: number } | null;
+  launcher: string | null; given: { topId: string; by: string; at: number; auto?: boolean } | null;
   launched: { id: string; at: number } | null;
   fired: Record<string, number>; skipped: Record<string, number>;
   done: Record<string, Record<string, number>>; standby: Record<string, Record<string, { at: number; by: string }>>;
   missing: Record<string, string[]>; nextIndex: number | null; chronoStart: number | null;
   settings: { showReal: boolean; boucans: boolean; requireStandby: boolean; manualStart: boolean };
   seek: { at: number; pos: number } | null;
-  current: { suite: string | null; topId: string; title: string; at: number; endAt: number; deadAt: number | null; need: string[]; fin: Record<string, { at: number; by: string }> } | null;
+  current: { suite: string | null; auto: { poste: string; title: string } | null; topId: string; title: string; at: number; endAt: number; deadAt: number | null; need: string[]; fin: Record<string, { at: number; by: string }> } | null;
   started: boolean; go: { topId: string; title: string; at: number } | null;
   lastSync: { at: number } | null; chefConnected: boolean;
   tops: Top[]; delays: Delay[];
