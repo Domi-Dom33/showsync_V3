@@ -125,8 +125,14 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const goDiff = go ? (goLaunched ? -Math.floor((ne - st.fired[go.id]) / 1000) : d(go)) : 0;
   const goHeld = isHeld(go, st);
   const goWindow = !!go && !goLaunched && !goHeld && !st.paused && st.started && goDiff >= 0 && goDiff <= 10;
-  // Clignotement : orange à partir de T-60, rouge à partir de T-10 (y compris arrêté à T-10) jusqu'au GO
-  const blink = !go || goLaunched || st.paused || !st.started ? "" : goWindow || goHeld ? "blink-red" : goDiff > 10 && goDiff <= 60 ? "blink-orange" : "";
+  // Clignotement : orange à partir de T-60, rouge de T-10 au GO ; rien tant que le Chef retient le top à T-10
+  const blink = !go || goLaunched || st.paused || !st.started ? "" : goWindow ? "blink-red" : goDiff > 10 && goDiff <= 60 ? "blink-orange" : "";
+  // Bouton STANDBY pas encore donné : orange à partir de T-60, rouge à partir de T-20. Fixe si le Chef retient le top ou en pause.
+  const sbBlink = (t: Top) => {
+    if (!st.started || st.paused || standbyOk(t) || !isPendingTop(t, st) || t.free) return "";
+    const n = d(t), held = isHeld(t, st);
+    return n < 0 || n > 60 ? "" : `${n <= 20 ? "sb-red" : "sb-orange"}${held ? " sb-still" : ""}`;
+  };
   const following = pending.filter((t) => t.id !== go?.id);
   const finished = tops.filter((t) => t.id !== go?.id && (st.fired[t.id] || st.skipped[t.id]));
 
@@ -164,7 +170,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   return (
     <main className="mx-auto max-w-[1100px] px-3 sm:px-5 py-4 sm:py-5 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-[var(--muted)] [overflow-wrap:anywhere] flex-1">{st.show.name} · {st.show.dateLabel} · Début {st.show.start}</p>
+        <p className="text-sm text-[var(--muted)] [overflow-wrap:anywhere] flex-1">{st.show.name} · {st.show.dateLabel} · Début {st.show.start}:00</p>
         {test && <span className="text-xs font-black px-2.5 py-1.5 rounded-full bg-[#ffb020] text-black">🧪 SHOW TEST</span>}
         <button onClick={leave} className="px-3 py-1.5 rounded-full text-xs font-bold border border-[var(--line)] bg-white">↩ Changer de poste</button>
       </div>
@@ -243,7 +249,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
             <p className={`mono font-black tabular-nums leading-none mt-5 rounded-xl px-3 py-2 inline-block`} style={{ fontSize: "clamp(40px,10vw,72px)", ...(goDiff <= 60 || test ? cellStyle(goDiff, test) : {}) }}>{!st.started && goDiff <= 10 ? "Attente GO" : fmtCountdown(goDiff)}</p>
           )}
           {!goLaunched && <div className="mt-4 grid gap-3 sm:grid-cols-2 items-start">
-            <button onClick={() => run("standby", { topId: go.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(go) || goLaunched} className={`w-full py-4 rounded-2xl text-lg font-black ${standbyOk(go) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"}`}>{standbyOk(go) ? "✅ STANDBY DONNÉ" : "STANDBY"}</button>
+            <button onClick={() => run("standby", { topId: go.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(go) || goLaunched} className={`${sbBlink(go)} w-full py-4 rounded-2xl text-lg font-black ${standbyOk(go) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"}`}>{standbyOk(go) ? "✅ STANDBY DONNÉ" : "STANDBY"}</button>
             {!goLaunched && delayButton(go)}
           </div>}
           {!goLaunched && <p className="mt-2 text-xs text-[var(--muted)]">Standby : {standbyOk(go) ? "✅ donné" : (st.missing[go.id] || []).includes(poste) ? `❌ manquant${st.settings.requireStandby ? " — le Chef reprend la main" : ""}` : "⏳ en attente"}</p>}
@@ -288,7 +294,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
                     <p className="mono text-lg font-black tabular-nums">{isHeld(t, st) ? "T-10" : fmtNegative(diff)}</p>
                     <p className="text-[11px] text-[var(--muted)]">compte à rebours</p>
                   </div>
-                  <button onClick={() => run("standby", { topId: t.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(t)} className={`shrink-0 px-4 py-2.5 rounded-full text-sm font-black ${standbyOk(t) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white"}`}>{standbyOk(t) ? "✅ STANDBY" : "STANDBY"}</button>
+                  <button onClick={() => run("standby", { topId: t.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(t)} className={`${sbBlink(t)} shrink-0 px-4 py-2.5 rounded-full text-sm font-black ${standbyOk(t) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white"}`}>{standbyOk(t) ? "✅ STANDBY" : "STANDBY"}</button>
                 </div>
                 <div className="mt-3">{delayButton(t)}</div>
               </article>

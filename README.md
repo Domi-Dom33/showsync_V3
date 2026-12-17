@@ -41,8 +41,7 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **Liste des tops** : tout reste affiché. La colonne de gauche dit où on en est (✅ fait et à quelle heure, ▶ en cours depuis…, PROCHAIN, à venir), et la liste suit toute seule. Ajouter ou modifier un top : EDIT. Une ligne « Note du Chef » reste dans EDIT.
 - **Top sans temps** (case « Sans temps » dans Ajouter un top ou EDIT) : aucun compte à rebours, ne part jamais seul. Le Chef clique « 📣 DONNER LE TOP » ;
   le chrono, le mode AUTO/MANUEL et les autres tops ne bougent pas. L'heure est facultative et seulement indicative (« vers 20:25 »). En JSON : `"free": true`.
-- **AUTO** : tout s'enchaîne à l'heure, standby ou non. **CHEF PREND LA MAIN** : chaque top s'arrête à T-10 et attend ; le Chef clique, T-10 puis GO, et on reste dans ce mode jusqu'au clic sur AUTO.
-- **Standby obligatoire** (case à cocher), en AUTO : s'il manque un standby à T-10, le top ne part pas, le show passe en « Chef prend la main » et tout attend. Quand le Chef clique « ▶ GO TOP », le décompte repart de T-10, les tops suivants sont décalés d'autant et le show repasse en AUTO. Vaut aussi en Show test.
+- **AUTO** : tout s'enchaîne à l'heure, standby ou FIN OK donnés ou non. **CHEF PREND LA MAIN** : chaque top s'arrête à T-10. Il clignote chez le Chef mais pas sur les postes ; GO TOP relance T-10, les postes clignotent, puis GO. On reste dans ce mode jusqu'au clic sur AUTO.
   Le Chef peut valider un standby à la main en touchant le poste.
 - **Répétition** : même GO SHOW que le vrai show, puis Reset pour revenir au début. (L'ancien mode « Show test » n'a plus de bouton.)
 - **Pause** fige les chronos (live et test), reprise sur le même bouton. **Stop** efface « TOP LANCÉ » (et arrête le test).
@@ -57,9 +56,11 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **Toujours en sombre** (show de nuit), sur toutes les pages et tous les postes : pas de mode clair.
 - **Plein écran des postes et de la télécommande** : bouton « ⛶ Plein écran » ; sur iPhone, il explique l'ajout à l'écran d'accueil.
 - **Notes** (📌) : de vrais tops (liste, décompte, GO aux postes cochés, ou aucun poste), affichés en étiquettes au-dessus ou en dessous de la timeline, sans bloc ni durée. « 📌 + Note », ou case « Note sur la timeline » dans EDIT. En JSON : `"mark": true`.
-- **FIN OK** : à la fin prévue d'un top (bouton visible 1 min avant), chaque poste concerné confirme que c'est fini ; ça vaut standby pour la suite. Avec « Standby obligatoire », un FIN OK manquant retient le top suivant à T-10.
+- **FIN OK** : à la fin prévue d'un top (bouton visible 1 min avant), chaque poste concerné confirme que c'est fini ; ça vaut standby pour la suite. En mode Chef, les manquants s'affichent pendant l'attente.
 - **Chrono « En cours depuis »** sur tous les postes, avec la durée depuis le début du show.
 - **Temps des tops à la seconde** : dans EDIT, heure HH:MM:SS et durée en minutes + secondes. En JSON, `"time": "20:25:30"` est accepté.
 - **Temps mort** : quand il n'y a rien entre la fin d'un top (heure + durée) et le début du suivant, un bloc hachuré l'indique sur la timeline et dans la liste ; les postes voient « Temps mort depuis… » une fois les FIN OK donnés.
 - **Couleurs** : chaque top et chaque note a la sienne (EDIT, ou fenêtre de la note) ; le texte passe en noir ou en blanc pour rester lisible.
 - **Clignotement des notes** (Chef et télécommande) : l'étiquette clignote lentement à T-60, vite de T-10 jusqu'à 8 s après son départ.
+- **Tous les temps en hh:mm:ss** ; dans la liste, prévu / réel / décompte sont à gauche du titre.
+- **Bouton STANDBY** : tant qu'il n'est pas donné, il clignote en orange à T-60 et en rouge à T-20 (fixe quand le Chef retient le top à T-10).

@@ -111,7 +111,7 @@ function newRuntime() {
   return { checks: {}, fin: {}, seek: null, armed: null, go: null, goBefore: null, startMs: null, shift: {}, fired: {}, skipped: {}, done: {}, standby: {}, missing: {}, checked: {}, delays: [], launched: null, hold: null, chronoStart: null, paused: false, pausedAt: null, pausedFor: null, mode: 'auto', run: 'live' };
 }
 
-let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true, manualStart: false }, rt: newRuntime() };
+let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: false, manualStart: false }, rt: newRuntime() };
 let test = null; // { anchor, fired, launched, done, standby, skipped, hold, checked, missing, prevMode }
 let lastSync = null; // { at, by }
 
@@ -121,6 +121,7 @@ try {
   for (const s of db.shows) for (const x of s.pre || []) if (x.check === undefined) x.check = isCheck(x); // shows d'avant la check-list
   if (db.rt.hold && db.shows.some((s) => (s.pre || []).some((x) => x.check && x.id === db.rt.hold.topId))) db.rt.hold = null;
   if (db.rt.paused && db.rt.pausedFor === 'test') { db.rt.paused = false; db.rt.pausedAt = null; db.rt.pausedFor = null; } // redémarrage pendant un show test
+  db.settings.requireStandby = false; // plus de bouton : en AUTO tout s'enchaîne ; pour retenir un top, « Chef prend la main »
   delete db.settings.showDay; // ancien réglage « Jour du show » : sa case n'existe plus, il bloquait l'AUTO et l'attente à T-10
   console.log('[showsync] état rechargé depuis', DATA_FILE);
 } catch { /* premier démarrage */ }
@@ -700,7 +701,7 @@ function act(action, a, from) {
     }
     case 'deleteMark': { const s = cur(); s.prog = s.prog.filter((p) => !(p.mark && p.id === a.id)); break; }
     case 'deleteTop': { const s = cur(); s.prog = s.prog.filter((p) => p.id !== a.id); break; }
-    case 'setting': if (['showReal', 'boucans', 'requireStandby', 'manualStart'].includes(a.key)) db.settings[a.key] = !!a.value; break;
+    case 'setting': if (['showReal', 'boucans', 'manualStart'].includes(a.key)) db.settings[a.key] = !!a.value; break;
     /* --- Opérateur --- */
     case 'finOk': case 'finForce': {
       const c = currentTop(tops);

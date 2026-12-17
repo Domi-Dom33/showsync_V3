@@ -10,7 +10,7 @@ export default function Home() {
     <main className="mx-auto max-w-[900px] px-4 py-8 sm:py-12 min-h-screen">
       <p className="text-xs font-black tracking-widest text-[var(--muted)]">SHOWSYNC</p>
       <h1 className="text-[clamp(28px,5vw,44px)] font-black leading-tight mt-2">Choisis ta page</h1>
-      <p className="text-sm text-[var(--muted)] mt-2 [overflow-wrap:anywhere]">{info ? `${info.name} · ${info.dateLabel} · Début prévu ${info.start}` : "Connexion au serveur…"}</p>
+      <p className="text-sm text-[var(--muted)] mt-2 [overflow-wrap:anywhere]">{info ? `${info.name} · ${info.dateLabel} · Début prévu ${info.start}:00` : "Connexion au serveur…"}</p>
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <a href="/chef" className="block bg-[#111827] text-white rounded-3xl p-6 sm:p-7 hover:opacity-95 focus:outline-none focus:ring-4 focus:ring-red-300">
           <p className="text-4xl" aria-hidden="true">🎛️</p>

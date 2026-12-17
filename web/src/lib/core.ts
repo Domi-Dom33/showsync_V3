@@ -171,11 +171,11 @@ function fmt(tz: string, secs: boolean) {
   return fmtCache[k];
 }
 /** Heures toujours calculées depuis l'heure serveur, dans le fuseau du show (jamais celui du téléphone). */
-export const fmtHM = (ms: number, tz: string) => fmt(tz, false).format(new Date(ms));
+export const fmtHM = (ms: number, tz: string) => fmt(tz, true).format(new Date(ms)); // partout en hh:mm:ss
 export const fmtClock = (ms: number, tz: string) => fmt(tz, true).format(new Date(ms));
-/** Heure prévue : les secondes ne s'affichent que si elles ne sont pas à zéro (20:25 ou 20:25:30). */
-export const fmtPlan = (ms: number, tz: string) => (Math.round(ms / 1000) % 60 ? fmtClock(ms, tz) : fmtHM(ms, tz));
-export const fmtDur = (s: number) => { const m = Math.floor(s / 60), r = Math.round(s % 60); return m && r ? `${m} min ${r} s` : m ? `${m} min` : `${r} s`; };
+/** Heure prévue, hh:mm:ss comme tous les temps de ShowSync. */
+export const fmtPlan = fmtHM;
+export const fmtDur = (s: number) => fmtHMSS(Math.round(s));
 
 export function cellStyle(diff: number, test: boolean): import("react").CSSProperties {
   if (test) return { background: "#ffb020", color: "#111827", borderColor: "#ffb020" };

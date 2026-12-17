@@ -100,3 +100,9 @@ input,select{font-family:inherit}
 @keyframes note-blink{50%{background:#fff;color:#111827;box-shadow:0 0 0 3px #fff}}
 .note-slow{animation:note-blink 1.2s steps(1,end) infinite}
 .note-fast{animation:note-blink .6s steps(1,end) infinite;z-index:30}
+/* Opérateur — bouton STANDBY à donner */
+@keyframes sb-orange{0%,100%{background:#ea580c;color:#fff}50%{background:#5c2206;color:#fdba74}}
+@keyframes sb-red{0%,100%{background:#ef1f1f;color:#fff}50%{background:#560b0b;color:#fca5a5}}
+.sb-orange{animation:sb-orange 1s steps(1,end) infinite}
+.sb-red{animation:sb-red .6s steps(1,end) infinite}
+.sb-still{animation-play-state:paused}
