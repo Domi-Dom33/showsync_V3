@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /* ===================== Types (vue envoyée par le serveur) ===================== */
 export type Top = {
   id: string; index: number; title: string; owner: string; note: string; color: string; duration: number;
-  operators: string[]; section: number; pre: boolean; mark: boolean; custom: boolean; goBy: string | null; chain: boolean; free: boolean; noHour: boolean; offset: number; base: number; target: number;
+  operators: string[]; section: number; pre: boolean; mark: boolean; custom: boolean; goBy: string | null; chain: boolean; finBy: string | null; goFin?: string | null; prevFin?: { by: string; title: string } | null; ready?: boolean; free: boolean; noHour: boolean; offset: number; base: number; target: number;
 };
 export type Delay = { id: string; topId: string; title: string; poste: string; sec: number; label: string; status: "pending" | "accepted" | "refused"; at: number };
 export type PosteInfo = { connected: boolean; rtt?: number | null; age?: number; n?: number };
@@ -20,7 +20,7 @@ export type ShowState = {
   missing: Record<string, string[]>; nextIndex: number | null; chronoStart: number | null;
   settings: { showReal: boolean; boucans: boolean; requireStandby: boolean; manualStart: boolean };
   seek: { at: number; pos: number } | null;
-  current: { suite: string | null; auto: { poste: string; title: string } | null; topId: string; title: string; at: number; endAt: number; deadAt: number | null; need: string[]; fin: Record<string, { at: number; by: string }> } | null;
+  current: { finTitle: string; suite: string | null; auto: { poste: string; title: string } | null; topId: string; title: string; at: number; endAt: number; deadAt: number | null; need: string[]; fin: Record<string, { at: number; by: string }> } | null;
   started: boolean; go: { topId: string; title: string; at: number } | null;
   lastSync: { at: number } | null; chefConnected: boolean;
   tops: Top[]; delays: Delay[];

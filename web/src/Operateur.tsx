@@ -110,7 +110,8 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const elapsed = cur ? Math.max(0, Math.floor((ne - cur.at) / 1000)) : 0;
   const finLeft = cur ? Math.ceil((cur.endAt - ne) / 1000) : 0;
   const finGiven = !!cur?.fin[poste];
-  const finAsk = !!cur && cur.need.includes(poste) && !finGiven && finLeft <= 60 && (elapsed >= 8 || finLeft <= 10);
+  const finAsk = !!cur && cur.need.includes(poste) && !finGiven && st.hold?.by !== poste && finLeft <= 60 && (elapsed >= 8 || finLeft <= 10);
+  const lead = (t: Top) => t.goBy || t.goFin; // qui donne le GO de ce top
   const standbyOk = (t: Top) => !!st.standby[t.id]?.[poste];
 
   // GO TOP : au départ du top (AUTO ou Chef), le GO se valide tout seul, reste affiché 8 s (3 s si le suivant arrive dans moins de 10 s), puis mon prochain top prend la place.
@@ -133,16 +134,16 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const blink = !go || goLaunched || st.paused || !st.started ? "" : goWindow || myGo ? "blink-red" : "";
   // Bouton STANDBY pas encore donné : orange à partir de T-2 min, rouge à partir de T-20. Fixe si le Chef retient le top ou en pause.
   const sbBlink = (t: Top) => {
-    if (!st.started || st.paused || standbyOk(t) || !isPendingTop(t, st) || t.free || t.chain || t.goBy === poste) return "";
+    if (!st.started || st.paused || standbyOk(t) || !isPendingTop(t, st) || t.free || t.chain || lead(t) === poste || !t.operators.includes(poste)) return "";
     const n = d(t), held = isHeld(t, st);
     return n < 0 || n > 120 ? "" : `${n <= 20 ? "sb-red" : "sb-orange"}${held ? " sb-still" : ""}`;
   };
   // Le GO est à ce poste et il a donné son standby : le top part tout seul, sauf s'il reprend la main
-  const solo = (t: Top) => t.goBy === poste && standbyOk(t) && st.standby[t.id][poste].by !== "chef";
+  const solo = (t: Top) => lead(t) === poste && !!t.ready;
   const sbLabel = (t: Top, long: boolean) => (solo(t) ? "✅ PART TOUT SEUL" : standbyOk(t) ? (long ? "✅ STANDBY DONNÉ" : "✅ STANDBY") : "STANDBY");
-  const soloNote = (t: Top) => t.goBy === poste && !st.fired[t.id] && (solo(t)
+  const soloNote = (t: Top) => lead(t) === poste && !st.fired[t.id] && (solo(t)
     ? <button data-reprendre onClick={() => run("standbyOff", { topId: t.id }, "Tu as repris la main : le top attendra ton GO à T-10.")} className="mt-2 w-full py-3 rounded-2xl text-sm font-black bg-white border border-[var(--line)]">↩ Reprendre la main (arrêt à T-10)</button>
-    : <p className="mt-2 text-xs font-bold text-[var(--muted)]">Avec ton STANDBY, il part tout seul à l'heure. Sans, il s'arrête à T-10 et attend ton GO.</p>);
+    : <p className="mt-2 text-xs font-bold text-[var(--muted)]">{t.prevFin ? `Il part tout seul si ${t.prevFin.by === poste ? "tu donnes" : `${t.prevFin.by} donne`} le FIN OK de « ${t.prevFin.title} »${t.prevFin.by === poste ? " ou ton STANDBY ici" : ""}${t.goBy && t.prevFin.by !== poste ? " et toi ton STANDBY" : ""}. Sinon il s'arrête à T-10 et attend ton GO.` : "Avec ton STANDBY, il part tout seul à l'heure. Sans, il s'arrête à T-10 et attend ton GO."}</p>);
   const following = pending.filter((t) => t.id !== go?.id);
   const finished = tops.filter((t) => t.id !== go?.id && (st.fired[t.id] || st.skipped[t.id]));
 
@@ -209,9 +210,9 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
       {finAsk && cur && (
         <article data-fin className="rounded-2xl border-2 border-amber-400 bg-white p-5 shadow-sm text-center">
           <p className="text-sm font-black tracking-widest">🏁 {finLeft > 0 ? `FIN PRÉVUE DANS ${fmtHMSS(finLeft)}` : "FIN PRÉVUE — C'EST FINI ?"}</p>
-          <p className="mt-2 text-xl font-black leading-tight [overflow-wrap:anywhere]">{cur.title}</p>
+          <p className="mt-2 text-xl font-black leading-tight [overflow-wrap:anywhere]">{cur.finTitle}</p>
           {cur.suite && <p data-suite className="mt-3 rounded-xl bg-violet-600 text-white px-3 py-2 text-sm font-black [overflow-wrap:anywhere]">⚡ Ton FIN OK lance la suite : {cur.suite}</p>}
-          {cur.auto?.poste === poste && !st.hold && <p data-auto className="mt-3 rounded-xl bg-cyan-600 text-white px-3 py-2 text-sm font-black [overflow-wrap:anywhere]">🎯 Avec ton FIN OK, « {cur.auto.title} » partira tout seul à l'heure</p>}
+          {cur.auto?.poste === poste && !st.hold && <p data-auto className="mt-3 rounded-xl bg-cyan-600 text-white px-3 py-2 text-sm font-black [overflow-wrap:anywhere]">🎯 Avec ton FIN OK, « {cur.auto.title} » partira tout seul à l'heure. Ton STANDBY sur ce top marche aussi. Sans rien, il attendra ton GO.</p>}
           <button onClick={() => run("finOk", { topId: cur.topId }, "FIN OK envoyé au Chef.")} className="mt-4 w-full py-5 rounded-2xl text-2xl font-black bg-amber-400 text-black">🏁 FIN OK</button>
           <p className="mt-2 text-xs text-[var(--muted)]">{cur.suite ? "Appuie quand c'est vraiment fini." : "Appuie quand c'est vraiment fini : ça compte comme ton standby pour la suite."}</p>
         </article>
@@ -242,7 +243,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
           </div>}
           <h3 className="text-[clamp(26px,5vw,40px)] font-black leading-tight mt-3 [overflow-wrap:anywhere]">{go.title}</h3>
           <p className="text-sm sm:text-base text-[var(--muted)] mt-2 [overflow-wrap:anywhere]">{go.note ? `${go.note} · ` : ""}Poste : {poste} · {go.owner}</p>
-          {go.goBy && !goLaunched && !myGo && <p data-lanceur className="mt-3 inline-block rounded-full bg-cyan-600 text-white px-3 py-1.5 text-sm font-black">{go.goBy === poste ? "🎯 C'est toi qui donnes le GO de ce top" : `🎯 GO donné par ${go.goBy}`}</p>}
+          {lead(go) && !goLaunched && !myGo && <p data-lanceur className="mt-3 inline-block rounded-full bg-cyan-600 text-white px-3 py-1.5 text-sm font-black">{lead(go) === poste ? "🎯 C'est toi qui donnes le GO de ce top" : `🎯 GO donné par ${lead(go)}`}</p>}
           {go.chain && !goLaunched && <p className="mt-3 inline-block rounded-full bg-violet-600 text-white px-3 py-1.5 text-sm font-black">⚡ Part tout seul dès la fin du top d'avant</p>}
           {myGo ? (
             <div data-mongo className="mt-5 text-center rounded-xl bg-[#0b2f3a] text-white border-2 border-emerald-500 p-4">
@@ -271,11 +272,11 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
             <p className={`mono font-black tabular-nums leading-none mt-5 rounded-xl px-3 py-2 inline-block`} style={{ fontSize: "clamp(40px,10vw,72px)", ...(goDiff <= 60 || test ? cellStyle(goDiff, test) : {}) }}>{!st.started && goDiff <= 10 ? "Attente GO" : fmtCountdown(goDiff)}</p>
           )}
           {!goLaunched && !myGo && !canRetain && <div className="mt-4 grid gap-3 sm:grid-cols-2 items-start">
-            <button onClick={() => run("standby", { topId: go.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(go) || goLaunched} className={`${sbBlink(go)} w-full py-4 rounded-2xl text-lg font-black ${standbyOk(go) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"}`}>{sbLabel(go, true)}</button>
+            {(go.operators.includes(poste) || lead(go) === poste) && <button onClick={() => run("standby", { topId: go.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(go) || goLaunched} className={`${sbBlink(go)} w-full py-4 rounded-2xl text-lg font-black ${standbyOk(go) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"}`}>{sbLabel(go, true)}</button>}
             {!goLaunched && delayButton(go)}
           </div>}
           {!myGo && !canRetain && soloNote(go)}
-          {!goLaunched && <p className="mt-2 text-xs text-[var(--muted)]">Standby : {standbyOk(go) ? "✅ donné" : (st.missing[go.id] || []).includes(poste) ? `❌ manquant${st.settings.requireStandby ? " — le Chef reprend la main" : ""}` : "⏳ en attente"}</p>}
+          {!goLaunched && <p className="mt-2 text-xs text-[var(--muted)]">{!go.operators.includes(poste) && lead(go) !== poste ? "Pas de standby à donner" : <>Standby : {standbyOk(go) ? "✅ donné" : (st.missing[go.id] || []).includes(poste) ? `❌ manquant${st.settings.requireStandby ? " — le Chef reprend la main" : ""}` : "⏳ en attente"}</>}</p>}
           {goHeld && st.hold?.reason === "standby" && <p className="mt-1 text-xs font-bold text-red-600 flex items-center gap-1"><AlertTriangle size={13} /> Standby manquant : le Chef a repris la main.</p>}
         </article>
       ) : freeWaiting.length === 0 && (
@@ -312,14 +313,14 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
                     <p className="font-extrabold leading-tight [overflow-wrap:anywhere]">{t.title}</p>
                     <p className="text-xs text-[var(--muted)] mt-1 [overflow-wrap:anywhere]">{t.note ? `${t.note} · ` : ""}{t.owner}</p>
                     {t.chain && <p className="text-xs mt-1 font-black text-violet-700">⚡ Part tout seul dès la fin du top d'avant</p>}
-                    {t.goBy && <p className="text-xs mt-1 font-black text-cyan-600">🎯 {t.goBy === poste ? "C'est toi qui donnes le GO" : `GO donné par ${t.goBy}`}</p>}
+                    {lead(t) && <p className="text-xs mt-1 font-black text-cyan-600">🎯 {lead(t) === poste ? "C'est toi qui donnes le GO" : `GO donné par ${lead(t)}`}</p>}
                     <p className="text-xs mt-1 text-[var(--muted)]">Standby : {standbyOk(t) ? "✅ donné" : "⏳ en attente"}</p>
                   </div>
                   <div className="text-right shrink-0">
                     <p className="mono text-lg font-black tabular-nums">{isHeld(t, st) ? "T-10" : fmtNegative(diff)}</p>
                     <p className="text-[11px] text-[var(--muted)]">compte à rebours</p>
                   </div>
-                  <button onClick={() => run("standby", { topId: t.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(t)} className={`${sbBlink(t)} shrink-0 px-4 py-2.5 rounded-full text-sm font-black ${standbyOk(t) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white"}`}>{sbLabel(t, false)}</button>
+                  {(t.operators.includes(poste) || lead(t) === poste) && <button onClick={() => run("standby", { topId: t.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(t)} className={`${sbBlink(t)} shrink-0 px-4 py-2.5 rounded-full text-sm font-black ${standbyOk(t) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white"}`}>{sbLabel(t, false)}</button>}
                 </div>
                 {soloNote(t)}
                 <div className="mt-3">{delayButton(t)}</div>
