@@ -199,11 +199,17 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : le show ne part pas seul à l'heure prévue. Tu lances le 1er top à la main (à l'heure voulue, même en retard), tout le show se cale dessus et les tops suivants repartent en AUTO. Décoché : comportement normal du jour J."><input type="checkbox" checked={st.settings.manualStart} onChange={(e) => run("setting", { key: "manualStart", value: e.target.checked })} /> 🕐 Départ manuel</label>
               <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold border whitespace-nowrap ${test || askTest ? "bg-[#ffb020] border-[#ffb020] text-black" : "bg-white border-[var(--line)]"}`} title="Répétition : lance un top, l'heure du show saute à ce top et les suivants se recalent. En quittant, le show revient au tout début."><input type="checkbox" checked={test} onChange={() => { if (!test && Object.keys(st.fired).length > 0 && !askTest) { setAskTest(true); return; } setAskTest(false); run("testReal"); }} /> {askTest && !test ? "Show en cours : sûr ?" : "🧪 Show test"}</label>
             </div>
-            <div className="ml-auto flex flex-nowrap items-center gap-2">
+            <div className="ml-auto flex flex-wrap justify-end items-center gap-2 sm:gap-4">
               <button onClick={toggleFullscreen} className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-full bg-[var(--surface-2)] border border-[var(--line)] hover:bg-white"><Maximize size={14} /> {fullscreen ? "Quitter plein écran" : "Plein écran"}</button>
+              {/* Prochain top : toujours visible, à côté de l'heure */}
+              <div className={`rounded-xl px-4 py-2 border min-w-[190px] max-w-[min(420px,60vw)] ${!nextTop || (nextDiff > 60 && !test) ? "bg-[#111827] text-white border-[#111827]" : ""}`} style={nextTop && (nextDiff <= 60 || test) ? cellStyle(Math.max(0, nextDiff), test) : undefined}>
+                <p className="text-[11px] font-black tracking-widest uppercase leading-none opacity-80">Prochain top</p>
+                <p className="mono font-black tabular-nums leading-none mt-1.5 text-[clamp(26px,3.4vw,42px)]">{held ? "T-10" : nextTop ? fmtCountdown(nextDiff) : "Terminé"}</p>
+                {nextTop && <p className="text-xs font-bold leading-tight mt-1.5 truncate" title={nextTop.title}>{liveHM(nextTop)} · {nextTop.title}</p>}
+              </div>
               <div className="text-right">
                 <div className="mono text-[clamp(20px,3vw,32px)] leading-none font-bold tabular-nums">{fmtClock(now, tz)}</div>
-                <div className={`text-[11px] font-semibold flex items-center justify-end gap-1 mt-1 ${quality === "ok" ? "text-emerald-600" : quality === "warn" ? "text-amber-600" : "text-red-600"}`}><span aria-hidden="true">{qUi.dot}</span> Heure serveur · {quality === "bad" ? "Serveur injoignable" : quality === "warn" ? "Décalage" : "Serveur OK"} {st.paused && <span className="text-amber-600">· Pause</span>}</div>
+                <div className={`text-[11px] font-semibold flex items-center justify-end gap-1 mt-1 ${quality === "ok" ? "text-emerald-600" : quality === "warn" ? "text-amber-600" : "text-red-600"}`}><span aria-hidden="true">{qUi.dot}</span> Heure locale · {quality === "bad" ? "Serveur injoignable" : quality === "warn" ? "Décalage" : "Serveur OK"} {st.paused && <span className="text-amber-600">· Pause</span>}</div>
               </div>
             </div>
           </div>
@@ -236,23 +242,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
       <main className="mx-auto w-full px-3 sm:px-5 py-4 sm:py-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] items-start">
         {/* ================= GAUCHE — PUPITRE DE CONTRÔLE ================= */}
         <section className="min-w-0 space-y-4">
-          <div className="bg-white rounded-2xl border border-[var(--line)] shadow-sm p-4 sm:p-5">
-            {/* Heure prévue et compte à rebours : même taille */}
-            <div className={`mt-4 rounded-2xl text-white px-4 py-4 grid grid-cols-2 gap-3 ${test ? "bg-[#7a5200]" : "bg-[#111827]"}`}>
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold tracking-widest text-white/60 uppercase">{test ? "Heure du show (test)" : "Heure prévue"}</p>
-                <p className="mono font-black tabular-nums leading-none mt-1" style={{ fontSize: "clamp(34px,5.5vw,64px)" }}>{test ? testClock : displayTop ? `${liveHM(displayTop)}` : "--:--"}</p>
-                <p className="text-xs text-white/60 mt-1 [overflow-wrap:anywhere]">{displayTop ? `${test && nextTop ? `Prochain : ${liveHM(displayTop)} · ` : ""}${displayTop.title}` : ""}</p>
-              </div>
-              <div className="min-w-0 text-right">
-                <p className="text-[11px] font-bold tracking-widest text-white/60 uppercase">{nextTop ? "Compte à rebours" : "Depuis le top"}</p>
-                <p className="mono font-black tabular-nums leading-none mt-1 inline-block rounded-lg px-2" style={{ fontSize: "clamp(34px,5.5vw,64px)", ...(nextTop && (nextDiff <= 60 || test) ? cellStyle(nextDiff, test) : {}) }}>{held ? "T-10" : nextTop ? fmtCountdown(nextDiff) : displayTop ? `-${fmtHMSS(-nextDiff)}` : "—"}</p>
-                <p className="text-xs text-white/60 mt-1">{held ? "⏸ arrêté à T-10 — en attente du Chef" : "T-10 → T-0"}</p>
-              </div>
-            </div>
-            <p className="mt-3 text-xs text-[var(--muted)]">Chrono du show : <span className="mono font-bold text-[var(--ink)]">{chronoLabel}</span> · Jaune = test · Orange = à 1 min · Rouge = à 10 s · Alertes à 3 min et 1 min</p>
-          </div>
-
           {freeWaiting.length > 0 && (
             <div className="bg-white rounded-2xl border border-emerald-300 shadow-sm p-4 sm:p-5">
               <h2 className="font-extrabold">📣 Tops sans temps ({freeWaiting.length})</h2>
