@@ -115,9 +115,9 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const goLaunched = !!(go && st.fired[go.id]);
   const goDiff = go ? (goLaunched ? -Math.floor((ne - st.fired[go.id]) / 1000) : d(go)) : 0;
   const goHeld = isHeld(go, st);
-  const goWindow = !!go && !goLaunched && !goHeld && !st.paused && goDiff >= 0 && goDiff <= 10;
+  const goWindow = !!go && !goLaunched && !goHeld && !st.paused && st.started && goDiff >= 0 && goDiff <= 10;
   // Clignotement : orange à partir de T-60, rouge à partir de T-10 (y compris arrêté à T-10) jusqu'au GO
-  const blink = !go || goLaunched || st.paused ? "" : goWindow || goHeld ? "blink-red" : goDiff > 10 && goDiff <= 60 ? "blink-orange" : "";
+  const blink = !go || goLaunched || st.paused || !st.started ? "" : goWindow || goHeld ? "blink-red" : goDiff > 10 && goDiff <= 60 ? "blink-orange" : "";
   const following = pending.filter((t) => t.id !== go?.id);
   const finished = tops.filter((t) => t.id !== go?.id && (st.fired[t.id] || st.skipped[t.id]));
 
@@ -164,10 +164,20 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
       ) : (
         <div className="rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3.5 font-black text-sm sm:text-base">🔁 SHOW EN AUTO — enchaînement automatique</div>
       )}
-      {st.paused && <div className="rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 px-4 py-3 font-black text-sm">{test && !st.launched ? "🧪 SHOW TEST — en attente du premier top" : "⏸ PAUSE — chronos figés par le Chef"}</div>}
+      {st.paused && <div className="rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 px-4 py-3 font-black text-sm">{test && !st.started ? "🧪 SHOW TEST — en attente du GO SHOW" : "⏸ PAUSE — chronos figés par le Chef"}</div>}
       {msg && <p className={`text-sm font-bold ${msg.kind === "ok" ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
 
-      {go ? (
+      {st.go && (
+        <article className={`rounded-2xl border p-5 sm:p-6 shadow-sm text-center bg-white border-[var(--line)] ${st.paused ? "" : "blink-red"}`}>
+          <p className="text-lg font-black tracking-widest">▶ GO SHOW</p>
+          <div className="mt-3 rounded-xl bg-[#0b2f3a] text-white py-6 px-3">
+            <div className="mono font-black tabular-nums leading-none" style={{ fontSize: "clamp(72px,22vw,150px)", color: "#ff5a5a" }}>T-{Math.max(0, Math.ceil((st.go.at - ne) / 1000))}</div>
+          </div>
+          <p className="mt-4 text-xl font-black leading-tight [overflow-wrap:anywhere]">{st.go.title}</p>
+          <p className="mt-1 text-sm font-bold">{tops.some((t) => t.id === st.go!.topId) ? "👉 C'est ton top" : "Le show démarre"}</p>
+        </article>
+      )}
+      {st.go ? null : go ? (
         <article className={`rounded-2xl border p-5 sm:p-6 shadow-sm ${goLaunched ? "bg-emerald-50 border-emerald-400" : "border-[var(--line)] bg-white"} ${blink}`}>
           <div className="flex flex-wrap justify-between items-start gap-2">
             <span className="inline-flex items-center gap-2 text-xs font-black tracking-widest px-3 py-1.5 rounded-full bg-[#0b2f3a] text-white">🔴 GO TOP</span>
@@ -199,7 +209,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
               <p className="mt-2 text-sm font-bold">Top parti, validé sur ton poste</p>
             </div>
           ) : (
-            <p className={`mono font-black tabular-nums leading-none mt-5 rounded-xl px-3 py-2 inline-block`} style={{ fontSize: "clamp(40px,10vw,72px)", ...(goDiff <= 60 || test ? cellStyle(goDiff, test) : {}) }}>{fmtCountdown(goDiff)}</p>
+            <p className={`mono font-black tabular-nums leading-none mt-5 rounded-xl px-3 py-2 inline-block`} style={{ fontSize: "clamp(40px,10vw,72px)", ...(goDiff <= 60 || test ? cellStyle(goDiff, test) : {}) }}>{!st.started && goDiff <= 10 ? "Attente GO" : fmtCountdown(goDiff)}</p>
           )}
           {!goLaunched && <div className="mt-4 grid gap-3 sm:grid-cols-2 items-start">
             <button onClick={() => run("standby", { topId: go.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(go) || goLaunched} className={`w-full py-4 rounded-2xl text-lg font-black ${standbyOk(go) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"}`}>{standbyOk(go) ? "✅ STANDBY DONNÉ" : "STANDBY"}</button>
