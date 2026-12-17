@@ -182,15 +182,23 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   })();
   const rows = (side: "haut" | "bas") => Math.max(0, ...placed.filter((q) => LANES[q.lane] === side).map((q) => Math.floor(q.lane / 2) + 1));
   const ROW = 24;
+  // Clignotement de l'étiquette, pour le Chef : lent à partir de T-60, rapide à partir de T-10, et encore 8 s après son départ
+  const noteBlink = (m: Top) => {
+    if (!st.started || st.paused || drag !== null) return "";
+    if (st.fired[m.id]) return now - st.fired[m.id] < 8000 ? "note-fast" : "";
+    if (st.skipped[m.id]) return "";
+    const n = d(m);
+    return isHeld(m, st) || n <= 10 ? "note-fast" : n <= 60 ? "note-slow" : "";
+  };
   const openNote = (m: Top) => setNoteEdit({ id: m.id, time: planHM(m.offset), title: m.title, operators: m.operators, color: m.color });
   const flags = (i: number, side: "haut" | "bas", onTap: (m: Top) => void) => rows(side) > 0 && (
     <div className="relative" style={{ height: rows(side) * ROW }}>
       {placed.filter((q) => q.i === i && LANES[q.lane] === side).map(({ m, f, w, lane, back }) => {
-        const d0 = Math.floor(lane / 2) * ROW, edge = side === "haut" ? "bottom" : "top", gone = !isPendingTop(m, st);
+        const d0 = Math.floor(lane / 2) * ROW, edge = side === "haut" ? "bottom" : "top", gone = !isPendingTop(m, st), blink = noteBlink(m);
         return (
           <React.Fragment key={m.id}>
             <span aria-hidden="true" className={`absolute w-0.5 z-10 ${gone ? "opacity-40" : ""}`} style={{ background: hex6(m.color) === "#111827" ? "#6b7280" : m.color, left: `clamp(0px, ${f * 100}%, calc(100% - 2px))`, [edge]: 0, height: d0 + 12 }} />
-            <button data-note={side} onClick={() => onTap(m)} title={`${planHM(m.offset)} · ${m.title}`} className={`absolute z-20 h-[20px] px-1.5 rounded text-[11px] font-bold leading-none whitespace-nowrap overflow-hidden text-ellipsis text-left border border-white/25 ${nextTop?.id === m.id ? "ring-2 ring-white" : ""}`} style={{ background: m.color, color: inkOn(m.color), filter: gone ? "brightness(.45)" : undefined, left: `calc(${f * 100}% - ${back}px)`, width: w, [edge]: d0 + 2 }}>📌 <span className="mono">{planHM(m.offset)}</span> {m.title}</button>
+            <button data-note={side} onClick={() => onTap(m)} title={`${planHM(m.offset)} · ${m.title}`} className={`absolute z-20 h-[20px] px-1.5 rounded text-[11px] font-bold leading-none whitespace-nowrap overflow-hidden text-ellipsis text-left border border-white/25 ${blink} ${nextTop?.id === m.id ? "ring-2 ring-white" : ""}`} style={{ background: m.color, color: inkOn(m.color), filter: gone && !blink ? "brightness(.45)" : undefined, left: `calc(${f * 100}% - ${back}px)`, width: w, [edge]: d0 + 2 }}>📌 <span className="mono">{planHM(m.offset)}</span> {m.title}</button>
           </React.Fragment>
         );
       })}

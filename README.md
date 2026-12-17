@@ -62,3 +62,4 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **Temps des tops à la seconde** : dans EDIT, heure HH:MM:SS et durée en minutes + secondes. En JSON, `"time": "20:25:30"` est accepté.
 - **Temps mort** : quand il n'y a rien entre la fin d'un top (heure + durée) et le début du suivant, un bloc hachuré l'indique sur la timeline et dans la liste ; les postes voient « Temps mort depuis… » une fois les FIN OK donnés.
 - **Couleurs** : chaque top et chaque note a la sienne (EDIT, ou fenêtre de la note) ; le texte passe en noir ou en blanc pour rester lisible.
+- **Clignotement des notes** (Chef et télécommande) : l'étiquette clignote lentement à T-60, vite de T-10 jusqu'à 8 s après son départ.

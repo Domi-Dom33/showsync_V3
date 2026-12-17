@@ -96,3 +96,7 @@ input,select{font-family:inherit}
 @media (min-width:700px) and (min-height:700px){.remote{zoom:1.2}}
 /* Temps mort : rien de prévu entre deux tops */
 .dead-time{background:repeating-linear-gradient(135deg,transparent 0 7px,rgba(150,161,178,.16) 7px 14px)}
+/* Étiquette d'une note qui arrive : sa couleur ↔ blanc */
+@keyframes note-blink{50%{background:#fff;color:#111827;box-shadow:0 0 0 3px #fff}}
+.note-slow{animation:note-blink 1.2s steps(1,end) infinite}
+.note-fast{animation:note-blink .6s steps(1,end) infinite;z-index:30}
