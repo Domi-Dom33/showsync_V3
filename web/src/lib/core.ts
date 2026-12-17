@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /* ===================== Types (vue envoyée par le serveur) ===================== */
 export type Top = {
   id: string; index: number; title: string; owner: string; note: string; color: string; duration: number;
-  operators: string[]; section: number; pre: boolean; mark: boolean; custom: boolean; goBy: string | null; free: boolean; noHour: boolean; offset: number; base: number; target: number;
+  operators: string[]; section: number; pre: boolean; mark: boolean; custom: boolean; goBy: string | null; chain: boolean; free: boolean; noHour: boolean; offset: number; base: number; target: number;
 };
 export type Delay = { id: string; topId: string; title: string; poste: string; sec: number; label: string; status: "pending" | "accepted" | "refused"; at: number };
 export type PosteInfo = { connected: boolean; rtt?: number | null; age?: number; n?: number };
@@ -12,7 +12,7 @@ export type ShowState = {
   show: { id: string; name: string; dateLabel: string; dateShort: string; date: string; start: string; startMs: number };
   zone: string; zoneLabel: string; tz: string; sections: string[]; postes: string[];
   mode: "auto" | "manuel"; run: "live" | "stopped"; testActive: boolean; testReal: boolean; paused: boolean; pausedAt: number | null;
-  hold: { topId: string; index: number; start: number; reason: "manuel" | "standby" | "poste"; by?: string | null; retenu?: boolean; wait?: string[] } | null;
+  hold: { topId: string; index: number; start: number; reason: "manuel" | "standby" | "poste" | "fin"; by?: string | null; retenu?: boolean; wait?: string[] } | null;
   launcher: string | null; given: { topId: string; by: string; at: number } | null;
   launched: { id: string; at: number } | null;
   fired: Record<string, number>; skipped: Record<string, number>;
@@ -20,7 +20,7 @@ export type ShowState = {
   missing: Record<string, string[]>; nextIndex: number | null; chronoStart: number | null;
   settings: { showReal: boolean; boucans: boolean; requireStandby: boolean; manualStart: boolean };
   seek: { at: number; pos: number } | null;
-  current: { topId: string; title: string; at: number; endAt: number; deadAt: number | null; need: string[]; fin: Record<string, { at: number; by: string }> } | null;
+  current: { suite: string | null; topId: string; title: string; at: number; endAt: number; deadAt: number | null; need: string[]; fin: Record<string, { at: number; by: string }> } | null;
   started: boolean; go: { topId: string; title: string; at: number } | null;
   lastSync: { at: number } | null; chefConnected: boolean;
   tops: Top[]; delays: Delay[];

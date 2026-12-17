@@ -127,13 +127,13 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const goWindow = !!go && !goLaunched && !goHeld && !st.paused && st.started && goDiff >= 0 && goDiff <= 10;
   // Top confié à ce poste : c'est lui qui donne le GO, comme le Chef quand il prend la main
   const myGo = goHeld && st.hold?.by === poste;
-  const holder = st.hold?.by ? (st.hold.by === poste ? "TON GO" : st.hold.by.toUpperCase()) : "CHEF";
+  const holder = st.hold?.by ? (st.hold.by === poste ? "TON GO" : st.hold.by.toUpperCase()) : st.hold?.reason === "fin" ? "FIN" : "CHEF";
   const canRetain = goWindow && st.launcher === poste && !!st.given;
   // La fenêtre ne clignote que pour le GO : rouge de T-10 au GO, rien tant que le Chef retient le top. Avant, c'est le bouton STANDBY qui clignote.
   const blink = !go || goLaunched || st.paused || !st.started ? "" : goWindow || myGo ? "blink-red" : "";
   // Bouton STANDBY pas encore donné : orange à partir de T-2 min, rouge à partir de T-20. Fixe si le Chef retient le top ou en pause.
   const sbBlink = (t: Top) => {
-    if (!st.started || st.paused || standbyOk(t) || !isPendingTop(t, st) || t.free) return "";
+    if (!st.started || st.paused || standbyOk(t) || !isPendingTop(t, st) || t.free || t.chain) return "";
     const n = d(t), held = isHeld(t, st);
     return n < 0 || n > 120 ? "" : `${n <= 20 ? "sb-red" : "sb-orange"}${held ? " sb-still" : ""}`;
   };
@@ -204,8 +204,9 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
         <article data-fin className="rounded-2xl border-2 border-amber-400 bg-white p-5 shadow-sm text-center">
           <p className="text-sm font-black tracking-widest">🏁 {finLeft > 0 ? `FIN PRÉVUE DANS ${fmtHMSS(finLeft)}` : "FIN PRÉVUE — C'EST FINI ?"}</p>
           <p className="mt-2 text-xl font-black leading-tight [overflow-wrap:anywhere]">{cur.title}</p>
+          {cur.suite && <p data-suite className="mt-3 rounded-xl bg-violet-600 text-white px-3 py-2 text-sm font-black [overflow-wrap:anywhere]">⚡ Ton FIN OK lance la suite : {cur.suite}</p>}
           <button onClick={() => run("finOk", { topId: cur.topId }, "FIN OK envoyé au Chef.")} className="mt-4 w-full py-5 rounded-2xl text-2xl font-black bg-amber-400 text-black">🏁 FIN OK</button>
-          <p className="mt-2 text-xs text-[var(--muted)]">Appuie quand c'est vraiment fini : ça compte comme ton standby pour la suite.</p>
+          <p className="mt-2 text-xs text-[var(--muted)]">{cur.suite ? "Appuie quand c'est vraiment fini." : "Appuie quand c'est vraiment fini : ça compte comme ton standby pour la suite."}</p>
         </article>
       )}
       {st.go && (
@@ -222,7 +223,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
         <article className={`rounded-2xl border p-5 sm:p-6 shadow-sm ${goLaunched ? "bg-emerald-50 border-emerald-400" : "border-[var(--line)] bg-white"} ${blink}`}>
           <div className="flex flex-wrap justify-between items-start gap-2">
             <span className="inline-flex items-center gap-2 text-xs font-black tracking-widest px-3 py-1.5 rounded-full bg-[#0b2f3a] text-white">🔴 GO TOP</span>
-            {goHeld && <span className="inline-flex items-center gap-1 text-xs font-black px-3 py-1.5 rounded-full bg-red-100 text-red-800 border border-red-300">⏸ T-10 — EN ATTENTE {holder === "CHEF" ? "DU CHEF" : `DE ${holder}`}</span>}
+            {goHeld && <span className="inline-flex items-center gap-1 text-xs font-black px-3 py-1.5 rounded-full bg-red-100 text-red-800 border border-red-300">⏸ T-10 — EN ATTENTE {holder === "CHEF" ? "DU CHEF" : holder === "FIN" ? "DU FIN OK" : `DE ${holder}`}</span>}
             <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${goLaunched ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800"}`}>{goLaunched ? "✅ GO VALIDÉ" : "PROCHAIN"}</span>
           </div>
           {!goLaunched && !goHeld && alertFor(goDiff) === "3min" && <div className="mt-4 rounded-xl bg-yellow-100 border border-yellow-400 text-yellow-900 px-4 py-3 font-bold text-sm sm:text-base">⚠ Dans 3 min — prépare-toi</div>}
@@ -235,6 +236,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
           <h3 className="text-[clamp(26px,5vw,40px)] font-black leading-tight mt-3 [overflow-wrap:anywhere]">{go.title}</h3>
           <p className="text-sm sm:text-base text-[var(--muted)] mt-2 [overflow-wrap:anywhere]">{go.note ? `${go.note} · ` : ""}Poste : {poste} · {go.owner}</p>
           {go.goBy && !goLaunched && !myGo && <p data-lanceur className="mt-3 inline-block rounded-full bg-cyan-600 text-white px-3 py-1.5 text-sm font-black">{go.goBy === poste ? "🎯 C'est toi qui donnes le GO de ce top" : `🎯 GO donné par ${go.goBy}`}</p>}
+          {go.chain && !goLaunched && <p className="mt-3 inline-block rounded-full bg-violet-600 text-white px-3 py-1.5 text-sm font-black">⚡ Part tout seul dès la fin du top d'avant</p>}
           {myGo ? (
             <div data-mongo className="mt-5 text-center rounded-xl bg-[#0b2f3a] text-white border-2 border-emerald-500 p-4">
               <p className="text-lg font-black">{st.hold?.retenu ? "✋ Tu as retenu le top" : "🎯 C'est à toi de lancer"}</p>
@@ -245,7 +247,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
           ) : goHeld ? (
             <div className="mt-5 text-center rounded-xl bg-white border-2 border-red-300 py-5 px-3">
               <div className="font-black leading-none text-red-700" style={{ fontSize: "clamp(34px,8vw,60px)" }}>⏸ T-10</div>
-              <p className="mt-2 text-sm font-bold text-red-700">Chrono stoppé à T-10 — {st.hold?.by || "le Chef"} va donner le GO</p>
+              <p className="mt-2 text-sm font-bold text-red-700">Chrono stoppé à T-10 — {st.hold?.reason === "fin" ? `part dès le FIN OK de ${(st.hold.wait || []).join(", ")}` : `${st.hold?.by || "le Chef"} va donner le GO`}</p>
             </div>
           ) : goWindow ? (
             <div className="mt-5 text-center rounded-xl bg-[#0b2f3a] text-white py-5 px-3">
@@ -301,6 +303,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
                   <div className="min-w-[160px] flex-1">
                     <p className="font-extrabold leading-tight [overflow-wrap:anywhere]">{t.title}</p>
                     <p className="text-xs text-[var(--muted)] mt-1 [overflow-wrap:anywhere]">{t.note ? `${t.note} · ` : ""}{t.owner}</p>
+                    {t.chain && <p className="text-xs mt-1 font-black text-violet-700">⚡ Part tout seul dès la fin du top d'avant</p>}
                     {t.goBy && <p className="text-xs mt-1 font-black text-cyan-600">🎯 {t.goBy === poste ? "C'est toi qui donnes le GO" : `GO donné par ${t.goBy}`}</p>}
                     <p className="text-xs mt-1 text-[var(--muted)]">Standby : {standbyOk(t) ? "✅ donné" : "⏳ en attente"}</p>
                   </div>
