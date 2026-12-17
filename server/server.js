@@ -25,8 +25,6 @@ const ZONES = {
   'mq-1': { label: 'Martinique -1h', tz: 'Etc/GMT+5' },
   'mq+1': { label: 'Martinique +1h', tz: 'Etc/GMT+3' },
 };
-const TEST_FIRST_MS = 5000; // test : premier top à +5 s…
-const TEST_STEP_MS = 3000; // …puis un top toutes les 3 s, un seul tour
 const SKIP_LATE_MS = 30000; // un top en retard de plus de 30 s (redémarrage serveur…) est marqué « passé », pas lancé
 const ONLINE_MS = 12000;
 
@@ -100,7 +98,7 @@ function newRuntime() {
 }
 
 let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true, showDay: true, manualStart: false }, rt: newRuntime() };
-let test = null; // { anchor, fired, launched, done, standby, lastFireAt }
+let test = null; // { anchor, fired, launched, done, standby, skipped }
 let lastSync = null; // { at, by }
 
 try {
@@ -205,11 +203,24 @@ function setPaused(p, now) {
   rt.paused = false; rt.pausedAt = null; rt.pausedFor = null;
 }
 function startTest(now) {
-  // Show test : les tops partent avec les délais prévus du show, ancrés sur maintenant (tops « avant le show » ignorés).
+  // Show test : répétition aux délais réels (tops « avant le show » ignorés). Le temps reste figé au début du show
+  // jusqu'à ce que le Chef lance un top : l'heure du show saute alors à ce top et les suivants se recalent dessus.
   if (db.rt.paused) setPaused(false, now);
   const prog = buildTops().filter((t) => !t.pre && !t.free);
   const first = prog.length ? prog[0].offset : 0;
-  test = { real: true, anchor: now + TEST_FIRST_MS - first * 1000, fired: {}, launched: null, done: {}, standby: {}, lastFireAt: null };
+  test = { real: true, anchor: now - first * 1000, fired: {}, skipped: {}, launched: null, done: {}, standby: {} };
+  setPaused(true, now);
+}
+function jumpTest(tops, t, now) {
+  for (const x of tops) {
+    if (x.pre || x.free || x.id === t.id) continue;
+    delete test.skipped[x.id];
+    if (x.index > t.index) { delete test.fired[x.id]; delete test.done[x.id]; delete test.standby[x.id]; }
+    else if (!test.fired[x.id]) test.skipped[x.id] = now;
+  }
+  test.anchor = now - t.offset * 1000;
+  delete test.skipped[t.id]; delete test.done[t.id];
+  test.fired[t.id] = now; test.launched = { id: t.id, at: now };
 }
 function stopTest() {
   if (db.rt.paused && db.rt.pausedFor === 'test') { db.rt.paused = false; db.rt.pausedAt = null; db.rt.pausedFor = null; }
@@ -227,14 +238,13 @@ function tick() {
     const mine = tops.filter((t) => !t.pre && !t.free);
     let firedOne = false;
     for (const top of mine) {
-      if (test.fired[top.id]) continue;
+      if (test.fired[top.id] || test.skipped[top.id]) continue;
       if (test.anchor + top.offset * 1000 <= now) {
-        test.fired[top.id] = now; test.launched = { id: top.id, at: now }; test.lastFireAt = now; firedOne = true;
+        test.fired[top.id] = now; test.launched = { id: top.id, at: now }; firedOne = true;
       } else break;
     }
-    if (firedOne) { changed(); return; }
-    if (mine.every((top) => test.fired[top.id]) && (!test.lastFireAt || now - test.lastFireAt > 10000)) { stopTest(); changed(); }
-    return;
+    if (firedOne) changed();
+    return; // le test dure jusqu'à ce que le Chef le quitte
   }
   if (!db.settings.showDay) return; // pas le jour du show : aucun top ne part seul, tout se lance à la main
   if (db.settings.manualStart && !rt.chronoStart) return; // départ manuel : rien ne part seul avant que le Chef lance le 1er top
@@ -293,10 +303,10 @@ function view(role, poste) {
   let fired = db.rt.fired, launched = db.rt.launched, done = db.rt.done, standby = db.rt.standby;
   if (test) {
     for (let i = tops.length - 1; i >= 0; i--) if (tops[i].pre) tops.splice(i, 1);
-    tops.forEach((t) => { t.target = test.anchor + t.offset * 1000; });
+    tops.forEach((t, i) => { t.index = i; t.target = test.anchor + t.offset * 1000; });
     ({ fired, launched, done, standby } = test);
   }
-  const nxt = tops.find((t) => !t.free && !fired[t.id] && !(test ? false : db.rt.skipped[t.id]));
+  const nxt = tops.find((t) => !t.free && !fired[t.id] && !(test || db.rt).skipped[t.id]);
   const summary = clientsSummary();
   const v = {
     serverTime: now,
@@ -307,7 +317,7 @@ function view(role, poste) {
     mode: db.rt.mode, run: db.rt.run, testActive: !!test, testReal: !!(test && test.real),
     paused: db.rt.paused, pausedAt: db.rt.pausedAt,
     hold: test ? null : db.rt.hold,
-    launched, fired, skipped: test ? {} : db.rt.skipped, done, standby, missing: test ? {} : db.rt.missing,
+    launched, fired, skipped: (test || db.rt).skipped, done, standby, missing: test ? {} : db.rt.missing,
     nextIndex: nxt ? nxt.index : null,
     chronoStart: test ? test.anchor : db.rt.chronoStart,
     settings: db.settings,
@@ -415,8 +425,13 @@ function act(action, a, from) {
   const dn = test ? test.done : rt.done;
   switch (action) {
     case 'next': {
-      if (test) return { ok: false, msg: 'Show test en cours' };
       if (rt.paused) setPaused(false, now), (tops = buildTops());
+      if (test) {
+        const n = tops.find((t) => !t.pre && !t.free && !test.fired[t.id] && !test.skipped[t.id]);
+        if (!n) return { ok: false, msg: 'Test terminé' };
+        jumpTest(tops, n, now);
+        break;
+      }
       if (rt.hold || rt.mode === 'manuel') { relaunch(tops, now); break; }
       const nxt = nextTop(tops);
       if (!nxt) return { ok: false, msg: 'Show terminé' };
@@ -429,10 +444,9 @@ function act(action, a, from) {
       if (rt.paused) { setPaused(false, now); tops = buildTops(); t = byId(a.topId); }
       if (!t) return { ok: false, msg: 'Top introuvable' };
       if (test) {
-        // « Lancer ce top » pendant le show test : tout ce qui est au-dessus est considéré déjà passé.
+        // « Lancer ce top » pendant le show test : l'heure du show saute à ce top (en avant comme en arrière).
         if (t.pre) return { ok: false, msg: 'Top avant-show ignoré pendant le test' };
-        for (const x of tops) if (!x.pre && !x.free && x.index < t.index && !test.fired[x.id]) test.fired[x.id] = now;
-        test.fired[t.id] = now; test.launched = { id: t.id, at: now }; test.lastFireAt = now;
+        jumpTest(tops, t, now);
         break;
       }
       if (rt.fired[t.id]) { delete rt.fired[t.id]; }
@@ -452,7 +466,7 @@ function act(action, a, from) {
       rt.launched = null; rt.hold = null; rt.run = 'stopped';
       break;
     }
-    case 'test': if (test) stopTest(); else startTestReal(now); break;
+    case 'test': if (test) stopTest(); else startTest(now); break;
     case 'testReal': if (test) stopTest(); else startTest(now); break;
     case 'sync': {
       lastSync = { at: now };
@@ -478,7 +492,7 @@ function act(action, a, from) {
       db.currentShowId = a.id; resetRuntime();
       break;
     }
-    case 'reset': resetRuntime(); break;
+    case 'reset': if (test) startTest(now); else resetRuntime(); break; // en test : retour au début du test
     case 'zone': if (ZONES[a.zone]) { db.zone = a.zone; anchorShow(); } break;
     case 'importShow': {
       const s = importShow(a.show);

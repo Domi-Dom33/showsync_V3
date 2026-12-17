@@ -42,7 +42,7 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
   « RELANCER LE TOP » repart de T-10 à T-0 puis repasse en AUTO. Les opérateurs voient « SHOW EN MANUEL ».
 - **Standby** : si un poste concerné n'a pas donné son standby à T-10, le show passe en MANUEL (option « Standby obligatoire » dans Synchronisation Serveur).
   Le Chef peut valider un standby à la main en touchant le poste.
-- **Lancer test top** : un seul tour, premier top à 5 s puis un top toutes les 3 s ; fond Chef qui change à chaque top ; badge SHOW TEST. Le show réel n'est pas touché.
+- **Show test** (case à cocher) : répétition. Le temps attend que le Chef lance un top ; l'heure du show saute alors à ce top (en avant ou en arrière) et les suivants se recalent aux délais réels. Reset = début du test. En quittant, le show réel revient au tout début.
 - **Pause** fige les chronos (live et test), reprise sur le même bouton. **Stop** efface « TOP LANCÉ » (et arrête le test).
 - **Demander + de temps** (10 s → 5 min) : envoyé au Chef, qui accepte (le top et les suivants décalent) ou refuse.
 - Couleurs : jaune = test, orange = à 1 min, rouge = à 10 s. Alertes à 3 min et 1 min. Clignotement seulement les 10 dernières secondes, sur la carte qui reçoit le top.

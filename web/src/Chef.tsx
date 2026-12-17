@@ -52,6 +52,9 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const [askReset, setAskReset] = useState(false);
   useEffect(() => { if (!askReset) return; const id = window.setTimeout(() => setAskReset(false), 4000); return () => window.clearTimeout(id); }, [askReset]);
 
+  const [askTest, setAskTest] = useState(false);
+  useEffect(() => { if (!askTest) return; const id = window.setTimeout(() => setAskTest(false), 4000); return () => window.clearTimeout(id); }, [askTest]);
+
   const run = async (action: string, args: any = {}, okText?: string) => {
     const r = await act(action, args);
     if (!r.ok) setMsg({ kind: "err", text: r.msg || "Action refusée" });
@@ -73,7 +76,10 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const launchedTop = byId(st.launched?.id);
   const displayTop = nextTop || launchedTop;
   const d = (t: Top) => diffSec(t, st, now);
-  const liveHM = (t: Top) => fmtHM(effTarget(t, st, now), tz);
+  // En test, on raisonne en heure du show (celle de la conduite), pas en heure réelle
+  const liveHM = (t: Top) => fmtHM(test ? t.base : effTarget(t, st, now), tz);
+  const testClock = fmtClock(st.show.startMs + (ne - (st.chronoStart ?? ne)), tz);
+  const testWaiting = test && st.paused && !st.launched;
   const realHM = (t: Top) => fmtHM(t.base, tz);
   const liveLabel = (t: Top) => (st.settings.showReal || test ? liveHM(t) : `TEST ${liveHM(t)}`);
   const displayStart = st.show.start;
@@ -103,8 +109,8 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const syncAge = st.lastSync ? Math.max(0, Math.floor((now - st.lastSync.at) / 1000)) : null;
   const opsConnected = POSTES.filter((p) => clients.postes[p]?.connected).length;
 
-  const chefDisabled = test || !nextTop;
-  const chefLabel = test ? "🧪 SHOW TEST EN COURS"
+  const chefDisabled = !nextTop;
+  const chefLabel = test ? (nextTop ? "🧪 TEST - LANCER LE TOP SUIVANT" : "✅ TEST TERMINÉ")
     : !nextTop ? "✅ SHOW TERMINÉ"
     : held && st.hold?.reason === "standby" && !allOkNext ? "⚠️ REPRENDRE LA MAIN - LANCER QUAND MÊME"
     : held || st.mode === "manuel" ? "▶ RELANCER LE TOP - REPARTIR EN AUTO"
@@ -211,6 +217,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </div>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : à T-10, si un poste concerné n'a pas donné son standby, le Chef reprend la main. Décoché : les tops partent sans vérification."><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> ⏺ Standby obligatoire</label>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : le show ne part pas seul à l'heure prévue. Tu lances le 1er top à la main (à l'heure voulue, même en retard), tout le show se cale dessus et les tops suivants repartent en AUTO. Décoché : comportement normal du jour J."><input type="checkbox" checked={st.settings.manualStart} onChange={(e) => run("setting", { key: "manualStart", value: e.target.checked })} /> 🕐 Départ manuel</label>
+              <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold border whitespace-nowrap ${test || askTest ? "bg-[#ffb020] border-[#ffb020] text-black" : "bg-white border-[var(--line)]"}`} title="Répétition : lance un top, l'heure du show saute à ce top et les suivants se recalent. En quittant, le show revient au tout début."><input type="checkbox" checked={test} onChange={() => { if (!test && Object.keys(st.fired).length > 0 && !askTest) { setAskTest(true); return; } setAskTest(false); run("testReal"); }} /> {askTest && !test ? "Show en cours : sûr ?" : "🧪 Show test"}</label>
             </div>
             <div className="ml-auto flex flex-nowrap items-center gap-2">
               <button onClick={toggleFullscreen} className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-full bg-[var(--surface-2)] border border-[var(--line)] hover:bg-white"><Maximize size={14} /> {fullscreen ? "Quitter plein écran" : "Plein écran"}</button>
@@ -221,7 +228,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </div>
           </div>
           {launchedTop && st.fired[launchedTop.id] && <div className="bg-[var(--accent)] text-white text-center text-sm font-bold py-1.5 px-3">● TOP LANCÉ — {launchedTop.title} · {fmtHM(st.launched!.at, tz)} · {test ? "TEST" : st.mode === "auto" && !launchedTop.free ? "AUTO" : "CHEF"}</div>}
-          {test && <div className="bg-[#ffb020] text-black text-center text-sm font-bold py-1.5 px-3">🧪 SHOW TEST — les tops partent avec les délais prévus du show, à partir de maintenant (tops avant-show ignorés)</div>}
+          {test && <div className="bg-[#ffb020] text-black text-center text-sm font-bold py-1.5 px-3">{testWaiting ? "🧪 SHOW TEST — lance le top de ton choix : l'heure du show saute à ce top" : <>🧪 SHOW TEST — heure du show : <span className="mono">{testClock}</span></>}</div>}
           {syncBanner && <div className="bg-emerald-600 text-white text-center text-sm font-bold py-1.5 px-3">✅ Synchro envoyée — tout le monde synchronisé à {fmtClock(st.lastSync!.at, tz)}</div>}
           {msg && <div className={`text-center text-sm font-bold py-1.5 px-3 ${msg.kind === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>{msg.text}</div>}
         </header>
@@ -252,9 +259,9 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             {/* Heure prévue et compte à rebours : même taille */}
             <div className={`mt-4 rounded-2xl text-white px-4 py-4 grid grid-cols-2 gap-3 ${test ? "bg-[#7a5200]" : "bg-[#111827]"}`}>
               <div className="min-w-0">
-                <p className="text-[11px] font-bold tracking-widest text-white/60 uppercase">Heure prévue</p>
-                <p className="mono font-black tabular-nums leading-none mt-1" style={{ fontSize: "clamp(34px,5.5vw,64px)" }}>{displayTop ? `${liveHM(displayTop)}` : "--:--"}</p>
-                <p className="text-xs text-white/60 mt-1 [overflow-wrap:anywhere]">{displayTop ? displayTop.title : ""}</p>
+                <p className="text-[11px] font-bold tracking-widest text-white/60 uppercase">{test ? "Heure du show (test)" : "Heure prévue"}</p>
+                <p className="mono font-black tabular-nums leading-none mt-1" style={{ fontSize: "clamp(34px,5.5vw,64px)" }}>{test ? testClock : displayTop ? `${liveHM(displayTop)}` : "--:--"}</p>
+                <p className="text-xs text-white/60 mt-1 [overflow-wrap:anywhere]">{displayTop ? `${test && nextTop ? `Prochain : ${liveHM(displayTop)} · ` : ""}${displayTop.title}` : ""}</p>
               </div>
               <div className="min-w-0 text-right">
                 <p className="text-[11px] font-bold tracking-widest text-white/60 uppercase">{nextTop ? "Compte à rebours" : "Depuis le top"}</p>
@@ -342,7 +349,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                       <span className={`mono text-sm font-bold min-w-[72px] text-center ${diff <= 10 && diff >= 0 ? "text-[var(--accent)]" : ""}`}>{pend ? (isHeld(p, st) ? "T-10" : fmtCountdown(diff)) : "—"}</span>
                     </div>}
                     {p.free && pend && <button onClick={(e) => { e.stopPropagation(); giveTop(p); }} className="text-xs font-black px-3 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap">📣 Donner le top</button>}
-                    {!p.free && pend && !test && <button onClick={(e) => { e.stopPropagation(); run("launch", { topId: p.id }); }} className="text-xs font-black px-3 py-2 rounded-full bg-[#111827] text-white whitespace-nowrap">▶ Lancer ce top</button>}
+                    {!p.free && (pend || test) && <button onClick={(e) => { e.stopPropagation(); run("launch", { topId: p.id }); }} className="text-xs font-black px-3 py-2 rounded-full bg-[#111827] text-white whitespace-nowrap">▶ Lancer ce top</button>}
                     {p.custom && <button onClick={(e) => { e.stopPropagation(); run("deleteTop", { id: p.id }, "Top supprimé."); }} aria-label={`Supprimer ${p.title}`} className="p-2 rounded-full border border-[var(--line)] hover:bg-red-50"><Trash2 size={15} /></button>}
                   </div>
                 );

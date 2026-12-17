@@ -99,7 +99,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const tops = st.tops; // déjà filtrés par le serveur : SES tops seulement
   const ne = nowEff(st, now);
   const d = (t: Top) => diffSec(t, st, now);
-  const liveHM = (t: Top) => fmtHM(effTarget(t, st, now), tz);
+  const liveHM = (t: Top) => fmtHM(test ? t.base : effTarget(t, st, now), tz);
   const realHM = (t: Top) => fmtHM(t.base, tz);
   const doneByMe = (t: Top) => !!st.done[t.id]?.[poste];
   const standbyOk = (t: Top) => !!st.standby[t.id]?.[poste];
@@ -160,7 +160,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
       ) : (
         <div className="rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3.5 font-black text-sm sm:text-base">🔁 SHOW EN AUTO — enchaînement automatique</div>
       )}
-      {st.paused && <div className="rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 px-4 py-3 font-black text-sm">⏸ PAUSE — chronos figés par le Chef</div>}
+      {st.paused && <div className="rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 px-4 py-3 font-black text-sm">{test && !st.launched ? "🧪 SHOW TEST — en attente du premier top" : "⏸ PAUSE — chronos figés par le Chef"}</div>}
       {msg && <p className={`text-sm font-bold ${msg.kind === "ok" ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
 
       {go ? (
