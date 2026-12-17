@@ -396,7 +396,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
 
       <main className="mx-auto w-full px-3 sm:px-5 py-4 sm:py-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] items-start">
         {/* ================= GAUCHE — PUPITRE DE CONTRÔLE ================= */}
-        <section className="min-w-0 space-y-4">
+        <section className="min-w-0 space-y-4 pb-36">
           {freeCard}
 
           {pendingDelays.length > 0 && (
@@ -464,8 +464,8 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </div>
           </div>
 
-          {/* TIMELINE — toujours à l'écran, la liste des tops défile derrière */}
-          <div className="sticky bottom-2 z-30 bg-white rounded-2xl border border-[var(--line)] shadow-[0_-6px_24px_rgba(17,24,39,.18)] p-3 sm:p-4">
+          {/* TIMELINE — fixée en bas de l'écran quoi qu'il arrive, la liste des tops défile derrière */}
+          <div data-timeline className="fixed bottom-2 left-3 right-3 sm:left-5 sm:right-5 lg:right-[416px] z-30 bg-white rounded-2xl border border-[var(--line)] shadow-[0_-6px_24px_rgba(17,24,39,.18)] p-3 sm:p-4">
             {drag !== null && <div className="absolute left-1/2 -translate-x-1/2 -top-12 px-5 py-2 rounded-full bg-[#111827] text-white font-black whitespace-nowrap shadow-lg">Heure du show : <span className="mono text-lg">{posClock(drag)}</span></div>}
             <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">glisse la barre pour avancer ou reculer · clique un top pour reprendre de là</span></h2><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
             <div ref={tlRef} className="mt-2 flex h-16 rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
