@@ -149,6 +149,9 @@ export function effTarget(t: Top, st: ShowState, now: number) {
   if (st.hold && t.index >= st.hold.index && !st.fired[t.id]) x += nowEff(st, now) - st.hold.start;
   return x;
 }
+/** Heure réelle affichée : l'heure de départ si le top est parti ; sinon l'heure à venir, qui recule à chaque seconde de pause. */
+export const liveAt = (t: Top, st: ShowState, now: number) => st.fired[t.id] || effTarget(t, st, now) + (st.paused && st.pausedAt ? Math.max(0, now - st.pausedAt) : 0);
+export const pauseSec = (st: ShowState, now: number) => (st.paused && st.pausedAt ? Math.max(0, Math.floor((now - st.pausedAt) / 1000)) : 0);
 export function diffSec(t: Top, st: ShowState, now: number) { return Math.ceil((effTarget(t, st, now) - nowEff(st, now)) / 1000); }
 export const isHeld = (t: Top | undefined, st: ShowState) => !!(t && st.hold && st.hold.topId === t.id);
 /** Top sans temps : donné à la main par le Chef, aucun compte à rebours. */

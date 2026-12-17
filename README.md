@@ -44,7 +44,7 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **AUTO** : tout s'enchaîne à l'heure, standby ou FIN OK donnés ou non. **CHEF PREND LA MAIN** : chaque top s'arrête à T-10. Il clignote chez le Chef mais pas sur les postes ; GO TOP relance T-10, les postes clignotent, puis GO. On reste dans ce mode jusqu'au clic sur AUTO.
   Le Chef peut valider un standby à la main en touchant le poste.
 - **Répétition** : même GO SHOW que le vrai show, puis Reset pour revenir au début. (L'ancien mode « Show test » n'a plus de bouton.)
-- **Pause** fige les chronos (live et test), reprise sur le même bouton. **Stop** efface « TOP LANCÉ » (et arrête le test).
+- **Pause** fige les décomptes ; les heures réelles des tops à venir reculent seconde par seconde et un bandeau donne la durée de la pause. Reprise sur le même bouton. **Stop** efface « TOP LANCÉ » (et arrête le test).
 - **Demander + de temps** (10 s → 5 min) : envoyé au Chef, qui accepte (le top et les suivants décalent) ou refuse.
 - Couleurs : jaune = test, orange = à 1 min, rouge = à 10 s. Alertes à 3 min et 1 min. Page Chef : à T-10, le top concerné et le cadre « Prochain top » clignotent en rouge. Page Opérateur (seulement les postes concernés) : la fenêtre clignote en rouge de T-10 au GO ; le GO se valide tout seul (AUTO ou Chef).
 - **Page Opérateur** : deux boutons, STANDBY et DEMANDER DU TEMPS. Côté Chef, la ligne du poste clignote : vert 10 s pour un standby, orange jusqu'à la réponse pour une demande de temps.

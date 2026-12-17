@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, Square, Clock3, Radio, Plus, Trash2, Maximize, Volume2, AlertTriangle, Download, Upload, RotateCcw } from "lucide-react";
 import { FullscreenButton } from "./Fullscreen";
 import {
-  useShowSync, ShowState, Top, POSTES, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
+  useShowSync, ShowState, Top, POSTES, nowEff, effTarget, liveAt, pauseSec, diffSec, isHeld, isPendingTop, isFreeWaiting,
   fmtCountdown, fmtHMSS, fmtChrono, fmtHM, fmtPlan, fmtDur, fmtClock, cellStyle, QUALITY_UI, posteQuality, COLORS, NOTE_COLOR, hex6, inkOn,
 } from "./lib/core";
 
@@ -83,7 +83,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const displayTop = nextTop || launchedTop;
   const d = (t: Top) => diffSec(t, st, now);
   // En test, on raisonne en heure du show (celle de la conduite), pas en heure réelle
-  const liveHM = (t: Top) => fmtHM(test ? t.base : effTarget(t, st, now), tz);
+  const liveHM = (t: Top) => fmtHM(test ? t.base : liveAt(t, st, now), tz);
   const testClock = fmtClock(st.show.startMs + ((test && st.hold ? st.hold.start : ne) - (st.chronoStart ?? ne)), tz);
   const testWaiting = test && !st.started;
   // GO SHOW : le même départ en vrai et en test
@@ -354,6 +354,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               </div>
   );
   const goBanner = st.go && <div className="bg-emerald-600 text-white text-center text-base font-black py-2 px-3">▶ GO SHOW dans <span className="mono">{goSec}</span> s — {st.go.title}{st.paused ? " · en pause" : ""} <button onClick={() => run(test ? "reset" : "stop")} className="ml-3 px-3 py-1 rounded-full bg-white text-[#111827] text-sm">Annuler</button></div>;
+  const pauseBanner = st.paused && !testWaiting && <div className="shrink-0 bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">⏸ PAUSE depuis <span data-pause className="mono">{fmtHMSS(pauseSec(st, now))}</span> — les tops à venir se décalent d'autant</div>;
   const freeCard = freeWaiting.length > 0 && (
             <div className="bg-white rounded-2xl border border-emerald-300 shadow-sm p-4 sm:p-5">
               <h2 className="font-extrabold">📣 Tops sans temps ({freeWaiting.length})</h2>
@@ -393,6 +394,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
         </div>
       </header>
       {goBanner}
+      {pauseBanner}
       {held && !st.go && <p className="shrink-0 bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">{st.hold?.reason === "manuel" ? `✋ À toi de lancer${waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : ""}` : waitingPostes.length ? `⏸ Standby manquant : ${waitingPostes.join(", ")}` : "⏸ Tous les postes sont prêts"}</p>}
       {msg?.kind === "err" && <p className="shrink-0 bg-red-50 text-red-700 text-center text-sm font-bold py-1.5 px-3">{msg.text}</p>}
       {/* ÇA DÉFILE : timeline + boutons */}
@@ -492,6 +494,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           {launchedTop && st.fired[launchedTop.id] && <div className="bg-[var(--accent)] text-white text-center text-sm font-bold py-1.5 px-3">● TOP LANCÉ — {launchedTop.title} · {fmtHM(st.launched!.at, tz)} · {test ? "TEST" : st.mode === "auto" && !launchedTop.free ? "AUTO" : "CHEF"}</div>}
           {test && <div className="bg-[#ffb020] text-black text-center text-sm font-bold py-1.5 px-3">{testWaiting ? "🧪 SHOW TEST — clique sur GO SHOW, ou choisis un top sur la timeline" : <>🧪 SHOW TEST — heure du show : <span className="mono">{testClock}</span></>}</div>}
           {goBanner}
+          {pauseBanner}
           {st.seek && now - st.seek.at < 12000 && <div className="bg-[#111827] text-white text-center text-sm font-black py-1.5 px-3">⏩ Show placé à {posClock(st.seek.pos)} <button onClick={() => run("undoSeek", {}, "Le show est revenu où il était.")} className="ml-3 px-3 py-1 rounded-full bg-white text-[#111827] text-sm">Annuler</button></div>}
           {held && nextTop && <div className="bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">{st.hold?.reason === "manuel" ? "✋ À TOI DE LANCER" : "⏸ EN ATTENTE DES STANDBY"} — {nextTop.title}{waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : " · tous les postes sont prêts"}</div>}
           {syncBanner && <div className="bg-emerald-600 text-white text-center text-sm font-bold py-1.5 px-3">✅ Synchro envoyée — tout le monde synchronisé à {fmtClock(st.lastSync!.at, tz)}</div>}

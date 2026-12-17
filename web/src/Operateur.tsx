@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { FullscreenButton } from "./Fullscreen";
 import {
-  useShowSync, ShowState, Top, POSTES, DELAY_OPTIONS, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
+  useShowSync, ShowState, Top, POSTES, DELAY_OPTIONS, nowEff, liveAt, pauseSec, diffSec, isHeld, isPendingTop, isFreeWaiting,
   fmtCountdown, fmtHMSS, fmtNegative, fmtHM, fmtPlan, fmtClock, cellStyle, alertFor, QUALITY_UI, lsGet, lsSet,
 } from "./lib/core";
 
@@ -102,7 +102,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const tops = st.tops; // déjà filtrés par le serveur : SES tops seulement
   const ne = nowEff(st, now);
   const d = (t: Top) => diffSec(t, st, now);
-  const liveHM = (t: Top) => fmtHM(test ? t.base : effTarget(t, st, now), tz);
+  const liveHM = (t: Top) => fmtHM(test ? t.base : liveAt(t, st, now), tz);
   const realHM = (t: Top) => fmtPlan(t.base, tz);
   // Ce qui est en cours (pour tous les postes) et FIN OK (postes concernés, à partir d'1 min avant la fin prévue)
   const cur = st.go ? null : st.current;
@@ -179,7 +179,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
       ) : (
         <div className="rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3.5 font-black text-sm sm:text-base">🔁 SHOW EN AUTO — enchaînement automatique</div>
       )}
-      {st.paused && <div className="rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 px-4 py-3 font-black text-sm">{test && !st.started ? "🧪 SHOW TEST — en attente du GO SHOW" : "⏸ PAUSE — chronos figés par le Chef"}</div>}
+      {st.paused && <div className="rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 px-4 py-3 font-black text-sm">{test && !st.started ? "🧪 SHOW TEST — en attente du GO SHOW" : <>⏸ PAUSE depuis <span data-pause className="mono">{fmtHMSS(pauseSec(st, now))}</span> — les heures se décalent</>}</div>}
       {msg && <p className={`text-sm font-bold ${msg.kind === "ok" ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
 
       {cur && (
