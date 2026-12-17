@@ -44,6 +44,47 @@ function Login({ onEnter }: { onEnter: (p: string) => void }) {
   );
 }
 
+/* Plein écran : ordinateur, Android et iPad. Sur iPhone, Safari ne le permet pas à un site :
+   on explique l'ajout à l'écran d'accueil, qui ouvre la page sans les barres de Safari. */
+function FullscreenButton() {
+  const doc = document as any, root = document.documentElement as any;
+  const [on, setOn] = useState(!!(doc.fullscreenElement || doc.webkitFullscreenElement));
+  const [help, setHelp] = useState(false);
+  useEffect(() => {
+    const f = () => setOn(!!(doc.fullscreenElement || doc.webkitFullscreenElement));
+    document.addEventListener("fullscreenchange", f); document.addEventListener("webkitfullscreenchange", f);
+    return () => { document.removeEventListener("fullscreenchange", f); document.removeEventListener("webkitfullscreenchange", f); };
+  }, []);
+  // Déjà ouvert depuis l'écran d'accueil : rien à proposer
+  if ((navigator as any).standalone || window.matchMedia?.("(display-mode: standalone)").matches) return null;
+  const toggle = async () => {
+    try {
+      if (on) { await (doc.exitFullscreen || doc.webkitExitFullscreen).call(doc); return; }
+      const ask = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (!ask) { setHelp(true); return; }
+      await ask.call(root);
+    } catch { if (!on) setHelp(true); }
+  };
+  return (
+    <>
+      <button onClick={toggle} className="shrink-0 inline-flex items-center gap-1.5 text-xs font-black px-3 py-2 rounded-full bg-white/10 border border-white/25 text-white">⛶ {on ? "Quitter" : "Plein écran"}</button>
+      {help && (
+        <div onClick={() => setHelp(false)} className="fixed inset-0 z-50 bg-black/70 grid place-items-center p-4">
+          <div role="dialog" aria-label="Plein écran" onClick={(e) => e.stopPropagation()} className="w-full max-w-[420px] rounded-2xl bg-white border border-[var(--line)] text-[var(--ink)] p-5">
+            <h2 className="text-xl font-black">⛶ Plein écran sur iPhone</h2>
+            <ol className="mt-3 space-y-2 text-base font-bold list-decimal pl-5">
+              <li>Touche le bouton <b>Partager</b> de Safari (le carré avec la flèche).</li>
+              <li>Choisis <b>« Sur l'écran d'accueil »</b>, puis <b>Ajouter</b>.</li>
+              <li>Ouvre ShowSync avec la nouvelle icône : il s'affiche en plein écran.</li>
+            </ol>
+            <button onClick={() => setHelp(false)} className="mt-4 w-full py-3.5 rounded-2xl text-lg font-black mode-on bg-[#111827] text-white">Compris</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function Connected({ poste, leave }: { poste: string; leave: () => void }) {
   const sync = useShowSync("operateur", poste);
   const { state: st, now, quality, act } = sync;
@@ -75,7 +116,7 @@ function Connected({ poste, leave }: { poste: string; leave: () => void }) {
           <span className="font-black text-base sm:text-lg px-3 py-1.5 rounded-full bg-white/10 border border-white/20">Poste : {poste}</span>
           <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-1 rounded-full border ${q.tone}`}><span aria-hidden="true">{q.dot}</span>Sync · {q.label}</span>
           <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-1 rounded-full border ${chefOk ? "bg-emerald-100 text-emerald-700 border-emerald-200" : "bg-red-100 text-red-700 border-red-200"}`}><span aria-hidden="true">{chefOk ? "🟢" : "🔴"}</span>{chefOk ? "Chef connecté" : "Chef déconnecté"}</span>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2"><FullscreenButton />
           <div className="text-right">
             <div className="mono text-[clamp(20px,3vw,28px)] leading-none font-bold tabular-nums">{fmtClock(now, tz)}</div>
             <div className="text-[11px] text-cyan-200 font-semibold mt-0.5">Heure serveur</div>

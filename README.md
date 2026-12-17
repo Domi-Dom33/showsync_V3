@@ -53,5 +53,6 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **Synchronisation Serveur** (un clic, sans menu) : re-synchronise immédiatement tous les téléphones sur l'heure serveur. Voyants : vert = bien synchro, orange = décalage, rouge = déconnecté.
 
 ## Affichage
-- **Téléphone / iPad, page Chef** : télécommande. Décompte du prochain top fixe en haut, GO SHOW / GO TOP fixe en bas, l'état des postes et les autres boutons défilent. Aucun réglage : ils se font sur ordinateur.
+- **Téléphone / iPad, page Chef** : télécommande. Décompte du prochain top fixe en haut, GO SHOW / GO TOP fixe en bas, timeline (toucher un top ouvre son détail, sans rien changer au show) et les autres boutons au milieu. Aucun réglage : ils se font sur ordinateur.
 - **Toujours en sombre** (show de nuit), sur toutes les pages et tous les postes : pas de mode clair.
+- **Plein écran des postes** : bouton « ⛶ Plein écran » ; sur iPhone, il explique l'ajout à l'écran d'accueil.
