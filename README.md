@@ -40,7 +40,7 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
   le chrono, le mode AUTO/MANUEL et les autres tops ne bougent pas. L'heure est facultative et seulement indicative (« vers 20:25 »). En JSON : `"free": true`.
 - **AUTO** : les tops partent seuls à leur heure. **MANUEL** (✋ CHEF PREND LA MAIN) : à T-10 le chrono s'arrête et attend le Chef ;
   « RELANCER LE TOP » repart de T-10 à T-0 puis repasse en AUTO. Les opérateurs voient « SHOW EN MANUEL ».
-- **Standby** : si un poste concerné n'a pas donné son standby à T-10, le show passe en MANUEL (option « Standby obligatoire » dans Synchronisation Serveur).
+- **Standby obligatoire** (case à cocher) : s'il manque un standby à T-10, le top ne part pas, le show passe en « Chef prend la main » et tout attend. Quand le Chef valide, le décompte repart de T-10, les tops suivants sont décalés d'autant et le show repasse en AUTO. Vaut aussi en Show test.
   Le Chef peut valider un standby à la main en touchant le poste.
 - **Show test** (case à cocher) : répétition. Le temps attend que le Chef lance un top ; l'heure du show saute alors à ce top (en avant ou en arrière) et les suivants se recalent aux délais réels. Reset = début du test. En quittant, le show réel revient au tout début.
 - **Pause** fige les chronos (live et test), reprise sur le même bouton. **Stop** efface « TOP LANCÉ » (et arrête le test).

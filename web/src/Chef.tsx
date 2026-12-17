@@ -78,7 +78,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const d = (t: Top) => diffSec(t, st, now);
   // En test, on raisonne en heure du show (celle de la conduite), pas en heure réelle
   const liveHM = (t: Top) => fmtHM(test ? t.base : effTarget(t, st, now), tz);
-  const testClock = fmtClock(st.show.startMs + (ne - (st.chronoStart ?? ne)), tz);
+  const testClock = fmtClock(st.show.startMs + ((test && st.hold ? st.hold.start : ne) - (st.chronoStart ?? ne)), tz);
   const testWaiting = test && st.paused && !st.launched;
   const realHM = (t: Top) => fmtHM(t.base, tz);
   const liveLabel = (t: Top) => (st.settings.showReal || test ? liveHM(t) : `TEST ${liveHM(t)}`);
@@ -93,7 +93,8 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const departTop = tops.find((t) => !t.free && /TOP D[ÉE]PART/i.test(t.title)) || timed[0];
   const departPending = departTop && isPendingTop(departTop, st);
   const diffStart = departTop ? d(departTop) : 0;
-  const chronoSec = st.chronoStart ? Math.floor((ne - st.chronoStart) / 1000) : 0;
+  const showNow = test && st.hold ? st.hold.start : ne; // test retenu à T-10 : l'heure du show s'arrête
+  const chronoSec = st.chronoStart ? Math.floor((showNow - st.chronoStart) / 1000) : 0;
   const chronoLabel = fmtChrono(chronoSec);
 
   const sectionIdx = (launchedTop && !nextTop) ? launchedTop.section : (nextTop?.section ?? launchedTop?.section ?? 0);
@@ -102,6 +103,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const held = isHeld(nextTop, st);
   const inWindow = !!nextTop && !held && !st.paused && nextDiff >= 0 && nextDiff <= 10;
   const allOkNext = nextTop ? nextTop.operators.every((op) => st.standby[nextTop.id]?.[op]) : false;
+  const waitingPostes = nextTop ? nextTop.operators.filter((op) => !st.standby[nextTop.id]?.[op]) : [];
   const pendingDelays = (st.delays || []).filter((x) => { const t = byId(x.topId); return x.status === "pending" && !!t && isPendingTop(t, st); });
   // Standby reçu à l'instant d'un poste (pas ceux validés par le Chef) : sa ligne clignote en vert 10 s
   const freshStandby = (op: string) => tops.filter((t) => { const x = st.standby[t.id]?.[op]; return !!x && x.by !== "chef" && !st.fired[t.id] && now - x.at < 10000; }).sort((a, b) => st.standby[b.id][op].at - st.standby[a.id][op].at)[0];
@@ -112,10 +114,11 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const opsConnected = POSTES.filter((p) => clients.postes[p]?.connected).length;
 
   const chefDisabled = !nextTop;
-  const chefLabel = test ? (nextTop ? "🧪 TEST - LANCER LE TOP SUIVANT" : "✅ TEST TERMINÉ")
-    : !nextTop ? "✅ SHOW TERMINÉ"
-    : held && st.hold?.reason === "standby" && !allOkNext ? "⚠️ REPRENDRE LA MAIN - LANCER QUAND MÊME"
-    : held || st.mode === "manuel" ? "▶ RELANCER LE TOP - REPARTIR EN AUTO"
+  const chefLabel = !nextTop ? (test ? "✅ TEST TERMINÉ" : "✅ SHOW TERMINÉ")
+    : held && st.hold?.reason === "standby" && !allOkNext ? "⚠️ VALIDER LE TOP QUAND MÊME"
+    : held ? "✅ VALIDER LE TOP"
+    : st.mode === "manuel" ? "▶ RELANCER LE TOP - REPARTIR EN AUTO"
+    : test ? "🧪 TEST - LANCER LE TOP SUIVANT"
     : "▶ LANCER LE TOP SUIVANT";
 
   const posteState = (op: string, t?: Top): "ok" | "waiting" | "missing" | "na" => {
@@ -229,6 +232,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           </div>
           {launchedTop && st.fired[launchedTop.id] && <div className="bg-[var(--accent)] text-white text-center text-sm font-bold py-1.5 px-3">● TOP LANCÉ — {launchedTop.title} · {fmtHM(st.launched!.at, tz)} · {test ? "TEST" : st.mode === "auto" && !launchedTop.free ? "AUTO" : "CHEF"}</div>}
           {test && <div className="bg-[#ffb020] text-black text-center text-sm font-bold py-1.5 px-3">{testWaiting ? "🧪 SHOW TEST — lance le top de ton choix : l'heure du show saute à ce top" : <>🧪 SHOW TEST — heure du show : <span className="mono">{testClock}</span></>}</div>}
+          {held && nextTop && <div className="bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">⏸ EN ATTENTE DE TA VALIDATION — {nextTop.title}{waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : " · tous les postes sont prêts"}</div>}
           {syncBanner && <div className="bg-emerald-600 text-white text-center text-sm font-bold py-1.5 px-3">✅ Synchro envoyée — tout le monde synchronisé à {fmtClock(st.lastSync!.at, tz)}</div>}
           {msg && <div className={`text-center text-sm font-bold py-1.5 px-3 ${msg.kind === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>{msg.text}</div>}
         </header>

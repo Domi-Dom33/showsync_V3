@@ -97,13 +97,14 @@ function newRuntime() {
   return { startMs: null, shift: {}, fired: {}, skipped: {}, done: {}, standby: {}, missing: {}, checked: {}, delays: [], launched: null, hold: null, chronoStart: null, paused: false, pausedAt: null, pausedFor: null, mode: 'auto', run: 'live' };
 }
 
-let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true, showDay: true, manualStart: false }, rt: newRuntime() };
-let test = null; // { anchor, fired, launched, done, standby, skipped }
+let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true, manualStart: false }, rt: newRuntime() };
+let test = null; // { anchor, fired, launched, done, standby, skipped, hold, checked, missing, prevMode }
 let lastSync = null; // { at, by }
 
 try {
   const saved = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
   if (saved && Array.isArray(saved.shows) && saved.shows.length) db = { ...db, ...saved, settings: { ...db.settings, ...(saved.settings || {}) }, rt: { ...newRuntime(), ...(saved.rt || {}) } };
+  delete db.settings.showDay; // ancien réglage « Jour du show » : sa case n'existe plus, il bloquait l'AUTO et l'attente à T-10
   console.log('[showsync] état rechargé depuis', DATA_FILE);
 } catch { /* premier démarrage */ }
 
@@ -116,7 +117,6 @@ function anchorShow() {
   db.rt.startMs = zonedToMs(validDate(s.date) ? s.date : todayIn(tz), validHM(s.start) ? s.start : '20:00', tz);
 }
 function markPassed() {
-  if (!db.settings.showDay) return; // pas le jour du show : rien n'est marqué passé tout seul
   if (db.settings.manualStart && !db.rt.chronoStart) return; // départ manuel : rien n'est marqué passé avant le départ réel
   const now = Date.now();
   for (const t of buildTops()) if (!t.free && !db.rt.fired[t.id] && t.target < now - SKIP_LATE_MS) db.rt.skipped[t.id] = now;
@@ -178,7 +178,16 @@ function launchTop(tops, t, now) {
   db.rt.run = 'live';
   fire(t, now);
 }
+function nextTest(tops) { return tops.find((t) => !t.pre && !t.free && !test.fired[t.id] && !test.skipped[t.id]); }
 function relaunch(tops, now) {
+  if (test) {
+    // En test : même règle, l'heure du show repart 10 s avant le top retenu et tout le reste suit.
+    const n = nextTest(tops);
+    db.rt.mode = 'auto';
+    test.hold = null;
+    if (n) { test.anchor = now + 10000 - n.offset * 1000; test.checked[n.id] = true; }
+    return;
+  }
   // MANUEL : « RELANCER LE TOP » → repart de T-10 et repasse en AUTO.
   const nxt = nextTop(tops);
   db.rt.mode = 'auto';
@@ -193,7 +202,7 @@ function setPaused(p, now) {
   if (p === rt.paused) return;
   if (p) { rt.paused = true; rt.pausedAt = now; rt.pausedFor = test ? 'test' : 'live'; return; }
   const delta = now - (rt.pausedAt || now);
-  if (rt.pausedFor === 'test' && test) test.anchor += delta;
+  if (rt.pausedFor === 'test' && test) { test.anchor += delta; if (test.hold) test.hold.start += delta; }
   if (rt.pausedFor === 'live') {
     const tops = buildTops();
     for (const t of tops) if (isPending(t)) rt.shift[t.id] = (rt.shift[t.id] || 0) + delta;
@@ -209,22 +218,25 @@ function startTest(now) {
   db.rt.delays = [];
   const prog = buildTops().filter((t) => !t.pre && !t.free);
   const first = prog.length ? prog[0].offset : 0;
-  test = { real: true, anchor: now - first * 1000, fired: {}, skipped: {}, launched: null, done: {}, standby: {} };
+  test = { real: true, anchor: now - first * 1000, fired: {}, skipped: {}, launched: null, done: {}, standby: {}, hold: null, checked: {}, missing: {}, prevMode: test ? test.prevMode : db.rt.mode };
   setPaused(true, now);
 }
 function jumpTest(tops, t, now) {
   for (const x of tops) {
     if (x.pre || x.free || x.id === t.id) continue;
     delete test.skipped[x.id];
+    delete test.checked[x.id]; delete test.missing[x.id];
     if (x.index > t.index) { delete test.fired[x.id]; delete test.done[x.id]; delete test.standby[x.id]; }
     else if (!test.fired[x.id]) test.skipped[x.id] = now;
   }
   test.anchor = now - t.offset * 1000;
+  test.hold = null;
   delete test.skipped[t.id]; delete test.done[t.id];
   test.fired[t.id] = now; test.launched = { id: t.id, at: now };
 }
 function stopTest() {
   if (db.rt.paused && db.rt.pausedFor === 'test') { db.rt.paused = false; db.rt.pausedAt = null; db.rt.pausedFor = null; }
+  if (test) db.rt.mode = test.prevMode;
   test = null;
   // Sortie du show test : le show réel repart proprement, au premier top (rien de consommé par le test).
   resetRuntime();
@@ -236,18 +248,29 @@ function tick() {
   if (rt.paused) return;
   const tops = buildTops();
   if (test) {
+    if (test.hold) return; // retenu à T-10 : rien n'avance avant la validation du Chef
+    const n = nextTest(tops);
+    const target = n && test.anchor + n.offset * 1000;
+    if (n && target - now <= 10000 && !test.checked[n.id]) {
+      const missing = n.operators.filter((op) => !(test.standby[n.id] || {})[op]);
+      if (missing.length) test.missing[n.id] = missing;
+      const reason = rt.mode === 'manuel' ? 'manuel' : missing.length && db.settings.requireStandby ? 'standby' : null;
+      if (reason) { rt.mode = 'manuel'; test.hold = { topId: n.id, start: target - 10000, reason }; } else test.checked[n.id] = true;
+      changed();
+      if (reason) return;
+    }
     const mine = tops.filter((t) => !t.pre && !t.free);
     let firedOne = false;
     for (const top of mine) {
       if (test.fired[top.id] || test.skipped[top.id]) continue;
       if (test.anchor + top.offset * 1000 <= now) {
+        if (!test.checked[top.id]) break; // le contrôle des standby passe avant
         test.fired[top.id] = now; test.launched = { id: top.id, at: now }; firedOne = true;
       } else break;
     }
     if (firedOne) changed();
     return; // le test dure jusqu'à ce que le Chef le quitte
   }
-  if (!db.settings.showDay) return; // pas le jour du show : aucun top ne part seul, tout se lance à la main
   if (db.settings.manualStart && !rt.chronoStart) return; // départ manuel : rien ne part seul avant que le Chef lance le 1er top
   if (rt.run !== 'live' || rt.hold) return;
   const nxt = nextTop(tops);
@@ -317,8 +340,8 @@ function view(role, poste) {
     sections: SECTIONS, postes: POSTES,
     mode: db.rt.mode, run: db.rt.run, testActive: !!test, testReal: !!(test && test.real),
     paused: db.rt.paused, pausedAt: db.rt.pausedAt,
-    hold: test ? null : db.rt.hold,
-    launched, fired, skipped: (test || db.rt).skipped, done, standby, missing: test ? {} : db.rt.missing,
+    hold: test ? (test.hold && { ...test.hold, index: tops.findIndex((t) => t.id === test.hold.topId) }) : db.rt.hold,
+    launched, fired, skipped: (test || db.rt).skipped, done, standby, missing: (test || db.rt).missing,
     nextIndex: nxt ? nxt.index : null,
     chronoStart: test ? test.anchor : db.rt.chronoStart,
     settings: db.settings,
@@ -424,12 +447,14 @@ function act(action, a, from) {
   const byId = (id) => tops.find((t) => t.id === id);
   const st = test ? test.standby : rt.standby;
   const dn = test ? test.done : rt.done;
+  const miss = (test || rt).missing;
   switch (action) {
     case 'next': {
       if (rt.paused) setPaused(false, now), (tops = buildTops());
       if (test) {
-        const n = tops.find((t) => !t.pre && !t.free && !test.fired[t.id] && !test.skipped[t.id]);
+        const n = nextTest(tops);
         if (!n) return { ok: false, msg: 'Test terminé' };
+        if (test.hold || rt.mode === 'manuel') { relaunch(tops, now); break; }
         jumpTest(tops, n, now);
         break;
       }
@@ -457,7 +482,7 @@ function act(action, a, from) {
     }
     case 'relaunch': relaunch(tops, now); break;
     case 'mode': {
-      if (a.mode === 'auto') { if (rt.hold) relaunch(tops, now); else rt.mode = 'auto'; }
+      if (a.mode === 'auto') { if ((test || rt).hold) relaunch(tops, now); else rt.mode = 'auto'; }
       else rt.mode = 'manuel';
       break;
     }
@@ -477,7 +502,7 @@ function act(action, a, from) {
     case 'standbyForce': {
       if (!a.topId || !POSTES.includes(a.poste)) return { ok: false };
       st[a.topId] = { ...(st[a.topId] || {}), [a.poste]: { at: now, by: 'chef' } };
-      if (rt.missing[a.topId]) rt.missing[a.topId] = rt.missing[a.topId].filter((p) => p !== a.poste);
+      if (miss[a.topId]) miss[a.topId] = miss[a.topId].filter((p) => p !== a.poste);
       break;
     }
     case 'delayResolve': {
@@ -485,7 +510,7 @@ function act(action, a, from) {
       if (!d || d.status !== 'pending') return { ok: false };
       d.status = a.status === 'accepted' ? 'accepted' : 'refused';
       d.resolvedAt = now;
-      if (d.status === 'accepted' && test) test.anchor += d.sec * 1000; // en test : l'heure du show recule d'autant
+      if (d.status === 'accepted' && test) { test.anchor += d.sec * 1000; if (test.hold) test.hold.start += d.sec * 1000; } // en test : l'heure du show recule d'autant
       else if (d.status === 'accepted') { const t = byId(d.topId); if (t) shiftFrom(tops, t.index, d.sec * 1000); if (rt.hold && t && rt.hold.index >= t.index) rt.hold.start += d.sec * 1000; }
       break;
     }
@@ -512,13 +537,13 @@ function act(action, a, from) {
       break;
     }
     case 'deleteTop': { const s = cur(); s.prog = s.prog.filter((p) => p.id !== a.id); break; }
-    case 'setting': if (['showReal', 'boucans', 'requireStandby', 'showDay', 'manualStart'].includes(a.key)) db.settings[a.key] = !!a.value; break;
+    case 'setting': if (['showReal', 'boucans', 'requireStandby', 'manualStart'].includes(a.key)) db.settings[a.key] = !!a.value; break;
     /* --- Opérateur --- */
     case 'standby': {
       const t = byId(a.topId);
       if (!t || !t.operators.includes(a.poste)) return { ok: false };
       st[t.id] = { ...(st[t.id] || {}), [a.poste]: { at: now, by: a.poste } };
-      if (rt.missing[t.id]) rt.missing[t.id] = rt.missing[t.id].filter((p) => p !== a.poste);
+      if (miss[t.id]) miss[t.id] = miss[t.id].filter((p) => p !== a.poste);
       break;
     }
     case 'done': {
