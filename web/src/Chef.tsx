@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, Square, Clock3, Radio, Plus, Trash2, Maximize, Volume2, AlertTriangle, Download, Upload, RotateCcw } from "lucide-react";
 import {
   useShowSync, ShowState, Top, POSTES, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
-  fmtCountdown, fmtHMSS, fmtChrono, fmtHM, fmtClock, cellStyle, alertFor, QUALITY_UI, posteQuality,
+  fmtCountdown, fmtHMSS, fmtChrono, fmtHM, fmtClock, cellStyle, QUALITY_UI, posteQuality,
 } from "./lib/core";
 
 type Msg = { kind: "ok" | "err"; text: string } | null;
@@ -48,6 +48,10 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const [newOwner, setNewOwner] = useState("Régie son");
   const [newFree, setNewFree] = useState(false);
 
+  // Reset : deux clics (« Sûr ? » pendant 4 s) pour éviter de remettre le show à zéro par erreur
+  const [askReset, setAskReset] = useState(false);
+  useEffect(() => { if (!askReset) return; const id = window.setTimeout(() => setAskReset(false), 4000); return () => window.clearTimeout(id); }, [askReset]);
+
   const run = async (action: string, args: any = {}, okText?: string) => {
     const r = await act(action, args);
     if (!r.ok) setMsg({ kind: "err", text: r.msg || "Action refusée" });
@@ -91,10 +95,8 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const nextDiff = displayTop ? (nextTop ? d(nextTop) : -Math.floor((now - (st.fired[displayTop.id] || now)) / 1000)) : 0;
   const held = isHeld(nextTop, st);
   const inWindow = !!nextTop && !held && !st.paused && nextDiff >= 0 && nextDiff <= 10;
-  const missingNext = nextTop ? (st.missing[nextTop.id] || []).filter((op) => !st.standby[nextTop.id]?.[op]) : [];
   const allOkNext = nextTop ? nextTop.operators.every((op) => st.standby[nextTop.id]?.[op]) : false;
   const pendingDelays = (st.delays || []).filter((x) => x.status === "pending");
-  const upcoming = nextTop ? tops.filter((t) => t.index > nextTop.index && !t.free && isPendingTop(t, st)).slice(0, 8) : [];
   const clients = st.clients || { count: 0, chef: 0, operateurs: 0, postes: {} };
   const qUi = QUALITY_UI[quality];
   const zones = st.zones || [];
@@ -372,28 +374,13 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           </div>
         </section>
 
-        {/* ================= DROITE — CARTE « PROCHAIN TOP » ================= */}
+        {/* ================= DROITE — ÉTAT DES POSTES + BOUTONS ================= */}
         <aside className="space-y-4 lg:sticky" style={{ top: hdr + 16, ["--card-max" as any]: `calc(100dvh - ${Math.round(hdr) + 32}px)` }}>
-          <div className={`text-white rounded-2xl shadow-sm overflow-hidden relative flex flex-col lg:max-h-[var(--card-max)] lg:min-h-[480px] ${test ? "bg-[#3b2a00]" : "bg-[#111827]"}`}>
-            {/* EN HAUT FIXE */}
-            <div className="shrink-0 p-4 pb-3 relative">
-              <div className="absolute right-0 top-0 w-28 h-28 bg-[var(--accent)] rounded-full blur-2xl opacity-40 -mr-8 -mt-8" />
-              <p className="text-xs font-bold tracking-widest text-white/60 uppercase relative">Prochain top</p>
-              <div className="mono font-bold tabular-nums leading-none mt-3 relative" style={{ fontSize: "clamp(38px,4.4vw,56px)", color: nextTop && nextDiff <= 10 && nextDiff >= 0 ? "#ff5a5a" : nextTop && nextDiff <= 60 ? "#ffa64d" : undefined }}>{held ? "T-10" : nextTop ? fmtCountdown(nextDiff) : "—"}</div>
-              <p className="mt-2 text-white/70 text-sm">{displayTop?.owner || ""}</p>
-              <p className="text-xl font-extrabold leading-tight mt-1 [overflow-wrap:anywhere]">{nextTop ? `${liveHM(nextTop)} · ${nextTop.title}` : "Show terminé"}</p>
-              {nextTop && <p className="mt-2 text-sm text-white/70 [overflow-wrap:anywhere]">{nextTop.note ? `${nextTop.note} · ` : ""}Poste : {nextTop.operators.join(", ")}</p>}
-              {nextTop && alertFor(nextDiff) === "3min" && !held && <div className="mt-3 rounded-xl bg-yellow-100 border border-yellow-400 text-yellow-900 px-4 py-2.5 font-black text-sm">⚠ Dans 3 min</div>}
-              {nextTop && alertFor(nextDiff) === "1min" && !held && <div className="mt-3 rounded-xl bg-orange-100 border border-orange-400 text-orange-900 px-4 py-2.5 font-black text-sm">🔶 Dans 1 min</div>}
-              {held && <div className="mt-3 rounded-xl bg-orange-100 border border-orange-400 text-orange-900 px-4 py-3 font-black text-sm">⏸ T-10 — EN ATTENTE DU CHEF{st.hold?.reason === "standby" ? ` · standby manquant : ${missingNext.join(", ") || "—"}` : ""}</div>}
-              {st.paused && <div className="mt-3 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 px-4 py-3 font-black text-sm">⏸ PAUSE — chronos figés</div>}
-              {st.mode === "manuel" ? <div className="mt-2 rounded-xl bg-red-100 border border-red-300 text-red-900 px-3 py-2 font-black text-sm">✋ SHOW EN MANUEL — le Chef a repris la main</div> : <div className="mt-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 font-black text-sm">🔁 AUTO — enchaînement automatique</div>}
-            </div>
-            {/* EN DESSOUS QUI DÉFILE */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 bg-white/5 border-y border-white/10 space-y-4">
+          <div className={`text-white rounded-2xl shadow-sm overflow-hidden relative flex flex-col lg:max-h-[var(--card-max)] ${test ? "bg-[#3b2a00]" : "bg-[#111827]"}`}>
+            {/* ÉTAT DES POSTES (pour le prochain top) */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 bg-white/5 border-b border-white/10">
               <div>
-                <div className="flex flex-wrap justify-between gap-2 items-center"><p className="font-extrabold text-sm sm:text-base [overflow-wrap:anywhere]">Standby {nextTop ? `— ${liveHM(nextTop)} · ${nextTop.title}` : ""}</p></div>
-                <div className="mt-3 grid gap-2">
+                <div className="grid gap-2">
                   {POSTES.map((op) => {
                     const s = posteState(op, nextTop);
                     const sync = QUALITY_UI[posteQuality(clients.postes[op])];
@@ -407,36 +394,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                     );
                   })}
                 </div>
-                <p className="mt-2 text-[11px] text-white/60">🟢 prêt · 🟠 en attente · 🔴 pas prêt / absent. Touchez un poste en attente pour reprendre son standby à la main.</p>
-              </div>
-              {pendingDelays.length > 0 && (
-                <div className="space-y-2">
-                  <p className="font-extrabold text-sm">Demandes + de temps ({pendingDelays.length})</p>
-                  {pendingDelays.map((req) => (
-                    <div key={req.id} className="bg-white text-[#111827] rounded-lg px-3 py-2.5">
-                      <p className="font-bold text-sm [overflow-wrap:anywhere]">{req.poste} · {req.title}</p>
-                      <p className="text-xs text-[var(--muted)]">Demande +{req.label}</p>
-                      <div className="mt-2 flex gap-2">
-                        <button onClick={() => run("delayResolve", { id: req.id, status: "accepted" })} className="px-3 py-1.5 rounded-full text-xs font-black bg-emerald-600 text-white">✅ Accepter</button>
-                        <button onClick={() => run("delayResolve", { id: req.id, status: "refused" })} className="px-3 py-1.5 rounded-full text-xs font-black bg-white border border-[var(--line)]">❌ Refuser</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div>
-                <p className="font-extrabold text-sm">Tops suivants</p>
-                <div className="mt-2 grid gap-1.5">
-                  {upcoming.length === 0 && <p className="text-xs text-white/60">Aucun autre top.</p>}
-                  {upcoming.map((t) => (
-                    <div key={t.id} className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2">
-                      <span className="w-1.5 h-7 rounded-full shrink-0" style={{ background: t.color }} />
-                      <span className="mono text-sm font-bold shrink-0">{liveHM(t)}</span>
-                      <span className="text-sm min-w-0 flex-1 [overflow-wrap:anywhere]">{t.title}<span className="block text-[11px] text-white/60">{t.operators.join(", ")}</span></span>
-                      <span className="mono text-xs text-white/70 shrink-0">{fmtCountdown(d(t))}</span>
-                    </div>
-                  ))}
-                </div>
               </div>
             </div>
             {/* EN BAS FIXE : mode + bouton unique */}
@@ -446,13 +403,10 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                 <button onClick={() => run("mode", { mode: "manuel" })} className={`px-3 py-3 rounded-xl text-sm font-bold border flex items-center justify-center gap-1.5 ${st.mode === "manuel" ? "bg-amber-400 border-amber-400 text-black" : "bg-white/10 text-white border-white/25"}`}>✋ CHEF PREND LA MAIN</button>
               </div>
               <button onClick={() => run("next")} disabled={chefDisabled} className="mt-3 w-full bg-[var(--accent)] hover:bg-[var(--accent-dark)] disabled:opacity-50 disabled:cursor-not-allowed text-white px-6 py-4 rounded-2xl text-[clamp(16px,2.5vw,20px)] font-black tracking-tight shadow-md inline-flex items-center justify-center gap-2">{chefLabel}</button>
-              <p className="mt-2 text-sm text-white/70">
-                {test ? "Test : un seul tour des tops prévus, puis retour au show." : held ? "Le chrono est arrêté à T-10. Relancer : repart de T-10 à T-0 puis repasse en AUTO." : st.mode === "manuel" ? "MANUEL : à T-10 le chrono s’arrête et attend le Chef." : st.run === "stopped" ? "Show arrêté : le bouton relance le top suivant." : "Le bouton lance les tops un par un, dans l’ordre."}
-              </p>
-              {held && st.hold?.reason === "standby" && <p className="mt-1 text-xs font-bold text-red-300 flex items-center gap-1"><AlertTriangle size={13} /> Standby manquant — le Chef reprend la main.</p>}
               <div className="mt-3 flex gap-2">
                 <button onClick={() => run("pause")} className="flex-1 px-4 bg-white/10 rounded-full text-sm font-bold py-2.5">{st.paused ? "▶ Reprendre" : "⏸ Pause"}</button>
                 <button onClick={() => run("stop")} className="flex-1 px-4 bg-white/10 rounded-full text-sm font-bold py-2.5">⏹ Stop</button>
+                <button onClick={() => { if (!askReset) { setAskReset(true); return; } setAskReset(false); run("reset", {}, "Show remis au tout début."); }} title="Revenir au tout début du show" className={`flex-1 px-4 rounded-full text-sm font-bold py-2.5 ${askReset ? "bg-amber-400 text-black" : "bg-white/10"}`}>{askReset ? "Sûr ?" : "↺ Reset"}</button>
               </div>
             </div>
           </div>
