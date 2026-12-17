@@ -234,6 +234,18 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   // À T-10 (et tant que le top est retenu) : seul le top concerné clignote en rouge
   const blinkId = nextTop && st.started && !st.paused && (held || (nextDiff >= 0 && nextDiff <= 10)) ? nextTop.id : null;
   const inWindow = !!nextTop && st.started && !held && !st.paused && nextDiff >= 0 && nextDiff <= 10;
+  // Plusieurs tops à moins de 60 s : ils s'affichent en haut, côte à côte, dans l'ordre de départ (le premier est le cadre « Prochain top »)
+  const soon = !nextTop || !st.started || test ? [] : seq.filter((t) => t.id !== nextTop.id && isPendingTop(t, st) && d(t) <= 60).sort((a, b) => d(a) - d(b) || a.index - b.index);
+  const soonSize = soon.length > 1 ? "clamp(14px,4.3vw,48px)" : "clamp(20px,7.5vw,64px)"; // téléphone / iPad : 3 ou 2 cadres de large
+  const soonCards = (max: number, big: boolean) => <>
+    {soon.slice(0, max).map((t) => { const n = Math.max(0, d(t)), h = isHeld(t, st); return (
+      <div key={t.id} data-soon={t.id} className={`rounded-xl border ${big ? "flex-1 basis-0 min-w-0 px-2 py-2.5 text-center" : "w-[240px] shrink-0 px-4 py-2"} ${!st.paused && (h || n <= 10) ? "blink-top" : ""}`} style={cellStyle(n, false)}>
+        <p className="text-[11px] font-black tracking-widest uppercase leading-none opacity-80">{Math.abs(t.target - nextTop!.target) <= 1000 ? "En même temps" : "Ensuite"}</p>
+        <p className={`mono font-black tabular-nums leading-none mt-1.5 ${big ? "" : "text-[clamp(26px,3.4vw,42px)]"}`} style={big ? { fontSize: soonSize } : undefined}>{h ? "T-10" : fmtCountdown(n)}</p>
+        <p className={`text-xs font-bold leading-tight mt-1.5 ${big ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate"}`}>{liveHM(t)} · {t.mark ? "📌 " : ""}{t.title}</p>
+      </div>); })}
+    {soon.length > max && <div data-soonplus className="shrink-0 self-center rounded-full bg-[#ff7a00] text-white px-2.5 py-1.5 text-sm font-black">+{soon.length - max}</div>}
+  </>;
   // FIN OK : attendu des postes du top en cours, à partir d'1 min avant sa fin prévue
   const cur = st.current;
   const deadNow = !!cur?.deadAt && !st.go && ne >= cur.deadAt;
@@ -404,11 +416,14 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           <span className={quality === "ok" ? "text-emerald-600" : quality === "warn" ? "text-amber-600" : "text-red-600"}>{qUi.dot} {quality === "bad" ? "Serveur injoignable" : qUi.label}{st.paused ? " · ⏸ Pause" : ""}</span>
           <FullscreenButton />
         </div>
-        <div data-next className={`mt-2 rounded-xl px-4 py-2.5 border text-center ${blinkId ? "blink-top" : ""} ${!nextTop || ((nextDiff > 60 || !st.started) && !test) ? "bg-[#111827] text-white border-[#111827]" : ""}`} style={nextTop && ((nextDiff <= 60 && st.started) || test) ? cellStyle(Math.max(0, nextDiff), test) : undefined}>
+        <div data-next className="mt-2 flex items-stretch gap-1.5">
+        <div className={`flex-1 basis-0 min-w-0 rounded-xl ${soon.length ? "px-2" : "px-4"} py-2.5 border text-center ${blinkId ? "blink-top" : ""} ${!nextTop || ((nextDiff > 60 || !st.started) && !test) ? "bg-[#111827] text-white border-[#111827]" : ""}`} style={nextTop && ((nextDiff <= 60 && st.started) || test) ? cellStyle(Math.max(0, nextDiff), test) : undefined}>
           <p className="text-[11px] font-black tracking-widest uppercase leading-none opacity-80">Prochain top</p>
-          <p className="mono font-black tabular-nums leading-none mt-1.5" style={{ fontSize: "clamp(40px,12vw,84px)" }}>{held ? "T-10" : !nextTop ? "Terminé" : !st.started && nextDiff <= 0 ? "GO ?" : fmtCountdown(nextDiff)}</p>
-          {nextTop && <p className="text-sm sm:text-lg font-bold leading-tight mt-1.5 [overflow-wrap:anywhere]">{liveHM(nextTop)} · {nextTop.title}</p>}
+          <p className="mono font-black tabular-nums leading-none mt-1.5" style={{ fontSize: soon.length ? soonSize : "clamp(40px,12vw,84px)" }}>{held ? "T-10" : !nextTop ? "Terminé" : !st.started && nextDiff <= 0 ? "GO ?" : fmtCountdown(nextDiff)}</p>
+          {nextTop && <p className={`${soon.length ? "text-xs line-clamp-2" : "text-sm sm:text-lg"} font-bold leading-tight mt-1.5 [overflow-wrap:anywhere]`}>{liveHM(nextTop)} · {nextTop.mark ? "📌 " : ""}{nextTop.title}</p>}
           {deadNow && <p className="text-xs font-black mt-1 opacity-80">⏸ Temps mort depuis <span className="mono">{fmtHMSS(Math.max(0, Math.floor((ne - cur!.deadAt!) / 1000)))}</span></p>}
+        </div>
+        {soonCards(2, true)}
         </div>
       </header>
       {goBanner}
@@ -499,10 +514,13 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             <div className="ml-auto flex flex-wrap justify-end items-center gap-2 sm:gap-4">
               <button onClick={toggleFullscreen} className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-full bg-[var(--surface-2)] border border-[var(--line)] hover:bg-white"><Maximize size={14} /> {fullscreen ? "Quitter plein écran" : "Plein écran"}</button>
               {/* Prochain top : toujours visible, à côté de l'heure */}
-              <div className={`rounded-xl px-4 py-2 border min-w-[190px] max-w-[min(420px,60vw)] ${blinkId ? "blink-top" : ""} ${!nextTop || ((nextDiff > 60 || !st.started) && !test) ? "bg-[#111827] text-white border-[#111827]" : ""}`} style={nextTop && ((nextDiff <= 60 && st.started) || test) ? cellStyle(Math.max(0, nextDiff), test) : undefined}>
+              <div data-prochains className="flex flex-wrap justify-end items-stretch gap-2 min-w-0">
+              <div className={`rounded-xl px-4 py-2 border ${soon.length && drag === null ? "w-[240px] shrink-0" : "min-w-[190px] max-w-[min(420px,60vw)]"} ${blinkId ? "blink-top" : ""} ${!nextTop || ((nextDiff > 60 || !st.started) && !test) ? "bg-[#111827] text-white border-[#111827]" : ""}`} style={nextTop && ((nextDiff <= 60 && st.started) || test) ? cellStyle(Math.max(0, nextDiff), test) : undefined}>
                 <p className="text-[11px] font-black tracking-widest uppercase leading-none opacity-80">{drag !== null ? "Aperçu · prochain top" : "Prochain top"}</p>
                 <p className="mono font-black tabular-nums leading-none mt-1.5 text-[clamp(26px,3.4vw,42px)]">{drag !== null ? (dragNext ? fmtCountdown(Math.ceil(dragNext.offset - drag)) : "Terminé") : held ? "T-10" : !nextTop ? "Terminé" : !st.started && nextDiff <= 0 ? "GO ?" : fmtCountdown(nextDiff)}</p>
-                {(drag !== null ? dragNext : nextTop) && <p className="text-xs font-bold leading-tight mt-1.5 truncate">{drag !== null ? `${realHM(dragNext!)} · ${dragNext!.title}` : `${liveHM(nextTop!)} · ${nextTop!.title}`}</p>}
+                {(drag !== null ? dragNext : nextTop) && <p className="text-xs font-bold leading-tight mt-1.5 truncate">{drag !== null ? `${realHM(dragNext!)} · ${dragNext!.title}` : `${liveHM(nextTop!)} · ${nextTop!.mark ? "📌 " : ""}${nextTop!.title}`}</p>}
+              </div>
+              {drag === null && soonCards(4, false)}
               </div>
               <div className="text-right">
                 <div className="mono text-[clamp(20px,3vw,32px)] leading-none font-bold tabular-nums">{fmtClock(now, tz)}</div>
