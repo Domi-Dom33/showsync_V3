@@ -598,7 +598,7 @@ function editShow(d) {
 }
 
 /* ---------------- Actions HTTP ---------------- */
-const CHEF_ACTIONS = new Set(['finForce', 'goShow', 'seek', 'undoSeek', 'next', 'launch', 'relaunch', 'mode', 'pause', 'stop', 'test', 'testReal', 'sync', 'standbyForce', 'delayResolve', 'selectShow', 'zone', 'importShow', 'editShow', 'addTop', 'deleteTop', 'saveMark', 'deleteMark', 'addCheck', 'deleteCheck', 'toggleCheck', 'setGoBy', 'setting', 'reset']);
+const CHEF_ACTIONS = new Set(['finForce', 'goShow', 'seek', 'undoSeek', 'next', 'launch', 'relaunch', 'mode', 'pause', 'stop', 'test', 'testReal', 'sync', 'standbyForce', 'delayResolve', 'selectShow', 'zone', 'importShow', 'editShow', 'addTop', 'deleteTop', 'saveMark', 'deleteMark', 'addCheck', 'deleteCheck', 'toggleCheck', 'setGoBy', 'saveTop', 'setting', 'reset']);
 function act(action, a, from) {
   const now = Date.now();
   const rt = db.rt;
@@ -733,6 +733,26 @@ function act(action, a, from) {
     case 'deleteMark': { const s = cur(); s.prog = s.prog.filter((p) => !(p.mark && p.id === a.id)); break; }
     case 'deleteTop': { const s = cur(); s.prog = s.prog.filter((p) => p.id !== a.id); break; }
     case 'setting': if (['showReal', 'boucans', 'manualStart'].includes(a.key)) db.settings[a.key] = !!a.value; break;
+    case 'saveTop': { // modifie UN top (double-clic sur la timeline) sans toucher au reste du show
+      const s = cur(), i = s.prog.findIndex((p) => p.id === a.id), p = a.top || {};
+      if (i < 0) return { ok: false, msg: 'Top introuvable' };
+      const old = s.prog[i], live = byId(old.id);
+      if (!String(p.title || '').trim()) return { ok: false, msg: 'Titre obligatoire' };
+      if (!p.free && !validTime(p.time)) return { ok: false, msg: 'Heure obligatoire' };
+      const offset = validTime(p.time) ? offsetFromHM(p.time, s.start) : old.offset;
+      if (started() && !test && !old.free && !p.free && offset !== old.offset) {
+        // Show lancé : jamais un départ surprise à cause d'un changement d'heure
+        if (!isPending(live)) return { ok: false, msg: 'Ce top est déjà passé : son heure ne change plus' };
+        if ((rt.hold && sameTime(live, byId(rt.hold.topId) || live)) || isArmed(tops, live)) return { ok: false, msg: 'Ce top est à T-10 : son heure ne change plus' };
+        const ref = rt.paused ? rt.pausedAt : rt.hold ? rt.hold.start : now;
+        if (live.target + (offset - old.offset) * 1000 < ref + 11000) return { ok: false, msg: 'Trop tôt : cette heure est déjà passée dans le show (il faut au moins 10 s avant le top)' };
+      }
+      s.prog[i] = normTop({ ...old, ...p, id: old.id, custom: old.custom, section: old.section, offset, noHour: !validTime(p.time) }, i, 'edit', false);
+      s.prog.sort((x, y) => x.offset - y.offset);
+      if (s.prog.some((x) => x.id === old.id && x.free)) delete rt.skipped[old.id];
+      refreshHold();
+      break;
+    }
     case 'setGoBy': { // qui donne le GO de ce top : un poste, ou personne (AUTO / Chef)
       const s = cur(), x = [...(s.pre || []), ...s.prog].find((p) => p.id === a.topId);
       if (!x || x.free || x.check) return { ok: false, msg: 'Top introuvable' };

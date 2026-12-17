@@ -58,6 +58,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
 
   // Reset : deux clics (« Sûr ? » pendant 4 s) pour éviter de remettre le show à zéro par erreur
   const [askReset, setAskReset] = useState(false);
+  const [topEdit, setTopEdit] = useState<string | null>(null); // top ouvert par double-clic sur la timeline
   useEffect(() => { if (!askReset) return; const id = window.setTimeout(() => setAskReset(false), 4000); return () => window.clearTimeout(id); }, [askReset]);
 
 
@@ -629,7 +630,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           {/* TIMELINE — fixée en bas de l'écran quoi qu'il arrive, la liste des tops défile derrière */}
           <div data-timeline className="fixed bottom-2 left-3 right-3 sm:left-5 sm:right-5 lg:right-[416px] z-30 bg-white rounded-2xl border border-[var(--line)] shadow-[0_-6px_24px_rgba(17,24,39,.18)] p-3 sm:p-4">
             {drag !== null && <div className="absolute left-1/2 -translate-x-1/2 -top-12 px-5 py-2 rounded-full bg-[#111827] text-white font-black whitespace-nowrap shadow-lg">Heure du show : <span className="mono text-lg">{posClock(drag)}</span></div>}
-            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">glisse la barre pour avancer ou reculer · clique un top pour reprendre de là</span></h2><button onClick={() => setNoteEdit({ time: planHM(Number.isFinite(showPos) ? showPos : timed[0]?.offset ?? 0), title: "", operators: [], color: NOTE_COLOR })} className="ml-auto mr-2 px-3 py-1.5 rounded-full text-xs font-black bg-amber-400 text-black whitespace-nowrap">📌 + Note</button><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
+            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">glisse la barre pour avancer ou reculer · clique un top pour reprendre de là · double-clique pour le modifier</span></h2><button onClick={() => setNoteEdit({ time: planHM(Number.isFinite(showPos) ? showPos : timed[0]?.offset ?? 0), title: "", operators: [], color: NOTE_COLOR })} className="ml-auto mr-2 px-3 py-1.5 rounded-full text-xs font-black bg-amber-400 text-black whitespace-nowrap">📌 + Note</button><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
             <div ref={tlRef} className="mt-2 flex rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
               {segs.map((sg, i) => { const p = sg.t; return (
                 <div key={p.id + (sg.dead ? "-vide" : "")} className="shrink-0 basis-[92px] min-w-0" style={{ flexGrow: sg.to - sg.from }}>
@@ -640,7 +641,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                     {i === headIdx && st.started && playhead}
                   </div>
                 ) : (
-                <button onClick={() => pickTimeline(p)} title={p.title} className={`relative w-full h-16 overflow-hidden flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${fromId === p.id ? "ring-4 ring-inset ring-white" : !isPendingTop(p, st) && segs[headIdx]?.t.id !== p.id ? "opacity-40" : ""}`} style={{ background: p.color, color: inkOn(p.color), boxShadow: fromId === p.id || selectedId === p.id || nextTop?.id === p.id ? undefined : "inset 0 0 0 1px rgba(255,255,255,.14)" }}>
+                <button onClick={() => pickTimeline(p)} onDoubleClick={() => { if (Date.now() - dragEnd.current < 400) return; setFromId(null); setSelectedId(null); setTopEdit(p.id); }} title={`${p.title} — double-clic pour modifier`} className={`relative w-full h-16 overflow-hidden flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${fromId === p.id ? "ring-4 ring-inset ring-white" : !isPendingTop(p, st) && segs[headIdx]?.t.id !== p.id ? "opacity-40" : ""}`} style={{ background: p.color, color: inkOn(p.color), boxShadow: fromId === p.id || selectedId === p.id || nextTop?.id === p.id ? undefined : "inset 0 0 0 1px rgba(255,255,255,.14)" }}>
                   <span className="[overflow-wrap:anywhere] leading-tight">{p.goBy && <span className="block text-[10px]">🎯 {p.goBy}</span>}{p.title.split("·")[0]}</span>
                   {i === headIdx && st.started && playhead}
                 </button>)}
@@ -674,6 +675,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           </div>
         </aside>
       </main>
+      {topEdit && <TopModal key={topEdit} id={topEdit} st={st} run={run} close={() => setTopEdit(null)} />}
       {noteEdit && <NoteModal init={noteEdit} run={run} close={() => setNoteEdit(null)} />}
       {editOpen && <EditModal st={st} run={run} close={() => setEditOpen(false)} />}
     </div>
@@ -696,6 +698,7 @@ function ColorPick({ value, onChange }: { value: string; onChange: (c: string) =
 
 /* ----------------------- Note sur la timeline : ajouter / modifier / supprimer ----------------------- */
 function NoteModal({ init, run, close }: { init: { id?: string; time: string; title: string; operators: string[]; color: string }; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
+  const born = useRef(Date.now()); // un double-clic sur la note l'ouvre : le 2e clic ne doit pas la refermer
   const [time, setTime] = useState(init.time);
   const [title, setTitle] = useState(init.title);
   const [ops, setOps] = useState<string[]>(init.operators);
@@ -708,7 +711,7 @@ function NoteModal({ init, run, close }: { init: { id?: string; time: string; ti
   };
   const del = async () => { const r = await run("deleteMark", { id: init.id }, "Note supprimée."); if (r.ok) close(); };
   return (
-    <div onClick={close} className="fixed inset-0 z-50 bg-black/60 grid place-items-center p-4">
+    <div onClick={() => { if (Date.now() - born.current > 500) close(); }} className="fixed inset-0 z-50 bg-black/60 grid place-items-center p-4">
       <form onSubmit={save} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Note" className="w-full max-w-[460px] rounded-2xl bg-white border border-[var(--line)] shadow-xl p-5">
         <h2 className="text-lg font-extrabold">📌 {init.id ? "Modifier la note" : "Nouvelle note"}</h2>
         <p className="text-xs text-[var(--muted)] mt-1">Un top comme les autres (décompte, GO), affiché en étiquette sur la timeline, sans bloc. Sans poste coché, il reste juste pour toi.</p>
@@ -822,26 +825,8 @@ function ShowsMenu({ st, run, close }: { st: ShowState; run: (a: string, b?: any
 
 /* ----------------------- EDIT : éditer le show sans télécharger ----------------------- */
 type DraftTop = { id: string; time: string; title: string; owner: string; duration: number; color: string; note: string; operators: string[]; free: boolean; noHour: boolean; check?: boolean; mark?: boolean; markColor?: string; goBy?: string | null };
-function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
-  const s = st.showDef || {};
-  const toDraft = (list: any[], isPre: boolean): DraftTop[] => (list || []).map((p: any) => {
-    return { id: p.id, time: p.noHour ? "" : fmtClock(st.show.startMs + p.offset * 1000, st.tz), check: p.check, mark: isPre ? undefined : !!p.mark, markColor: p.markColor, goBy: p.goBy || null, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
-  });
-  const [name, setName] = useState<string>(s.name || "");
-  const [dateLabel, setDateLabel] = useState<string>(s.dateLabel || "");
-  const [date, setDate] = useState<string>(s.date || "");
-  const [start, setStart] = useState<string>(s.start || "20:00");
-  const [zone, setZone] = useState<string>(st.zone);
-  const [pre, setPre] = useState<DraftTop[]>(() => toDraft(s.pre, true));
-  const [prog, setProg] = useState<DraftTop[]>(() => toDraft(s.prog, false));
-  const [err, setErr] = useState<string | null>(null);
-  const upd = (set: React.Dispatch<React.SetStateAction<DraftTop[]>>) => (id: string, patch: Partial<DraftTop>) => set((l) => l.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-  const updPre = upd(setPre), updProg = upd(setProg);
-  const save = async () => {
-    const r = await run("editShow", { name, dateLabel, date, start, zone, pre, prog }, "Show modifié — Chef et Opérateurs voient la même version.");
-    if (r.ok) close(); else setErr(r.msg || "Enregistrement refusé");
-  };
-  const row = (p: DraftTop, idx: number, onUpd: (id: string, patch: Partial<DraftTop>) => void, onDel: (() => void) | null) => (
+const draftOf = (st: ShowState, p: any, isPre: boolean): DraftTop => ({ id: p.id, time: p.noHour ? "" : fmtClock(st.show.startMs + p.offset * 1000, st.tz), check: p.check, mark: isPre ? undefined : !!p.mark, markColor: p.markColor, goBy: p.goBy || null, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] });
+const topRow = (start: string, p: DraftTop, idx: number, onUpd: (id: string, patch: Partial<DraftTop>) => void, onDel: (() => void) | null) => (
     <div key={p.id} className="grid gap-2 sm:grid-cols-[150px_1fr_130px_150px] items-end rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
       <label className="block"><span className="text-xs text-[var(--muted)]">{p.check ? "Heure (facultatif)" : p.free ? "Vers (facultatif)" : "Heure"}</span><input type="time" step={1} value={p.time} onChange={(e) => onUpd(p.id, { time: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <label className="block min-w-0"><span className="text-xs text-[var(--muted)]">Top</span><input value={p.title} onChange={(e) => onUpd(p.id, { title: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
@@ -861,10 +846,52 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
         {p.check !== undefined && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.check} onChange={(e) => onUpd(p.id, { check: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Note du Chef <span className="font-normal text-[var(--muted)]">reste ici dans EDIT, pas dans le show ni sur les postes</span></label>}
         {p.mark !== undefined && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.mark} onChange={(e) => onUpd(p.id, { mark: e.target.checked, ...(!p.time ? { time: start } : {}) })} /> 📌 Note sur la timeline <span className="font-normal text-[var(--muted)]">un top normal, mais en étiquette sur la timeline (pas de bloc)</span></label>}
         {!p.check && !p.mark && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.free} onChange={(e) => onUpd(p.id, { free: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Sans temps <span className="font-normal text-[var(--muted)]">pas de compte à rebours, donné à la main</span></label>}
-        <span className="text-[11px] text-[var(--muted)] w-full">Top {idx + 1}</span>
+        <span className="text-[11px] text-[var(--muted)] w-full">{idx < 0 ? "" : `Top ${idx + 1}`}</span>
       </div>
     </div>
   );
+
+/* ----------------------- Double-clic sur la timeline : modifier un seul top ----------------------- */
+function TopModal({ id, st, run, close }: { id: string; st: ShowState; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
+  const [p, setP] = useState<DraftTop | null>(() => { const x = (st.showDef?.prog || []).find((y: any) => y.id === id); return x ? draftOf(st, x, false) : null; });
+  const [err, setErr] = useState<string | null>(null);
+  const [sure, setSure] = useState(false);
+  if (!p) return null;
+  const save = async (e: React.FormEvent) => { e.preventDefault(); const r = await run("saveTop", { id, top: p }, "Top modifié."); if (r.ok) close(); else setErr(r.msg || "Non enregistré"); };
+  const del = async () => { if (!sure) { setSure(true); return; } const r = await run("deleteTop", { id }, "Top supprimé."); if (r.ok) close(); };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 overflow-y-auto"><div className="min-h-full grid place-items-center p-4">
+      <form data-topmodal onSubmit={save} role="dialog" aria-label="Modifier le top" className="w-full max-w-[820px] rounded-2xl bg-white border border-[var(--line)] shadow-xl p-5">
+        <h2 className="text-lg font-extrabold mb-3">✏️ Modifier le top</h2>
+        {topRow(st.show.start, p, -1, (_, patch) => { setErr(null); setP((x) => ({ ...x!, ...patch })); }, null)}
+        {err && <p className="mt-3 text-sm font-bold text-red-600">{err}</p>}
+        <div className="mt-4 flex flex-wrap gap-2 justify-end">
+          <button type="button" onClick={del} className={`mr-auto px-4 py-2.5 rounded-full text-sm font-bold border border-[var(--line)] ${sure ? "bg-amber-400 text-black" : "bg-white"}`}>{sure ? "Sûr ? Supprimer" : "Supprimer"}</button>
+          <button type="button" onClick={close} className="px-4 py-2.5 rounded-full text-sm font-bold border border-[var(--line)] bg-white">Annuler</button>
+          <button className="px-4 py-2.5 rounded-full text-sm font-black bg-emerald-600 text-white">Enregistrer</button>
+        </div>
+      </form>
+    </div></div>
+  );
+}
+function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
+  const s = st.showDef || {};
+  const toDraft = (list: any[], isPre: boolean): DraftTop[] => (list || []).map((p: any) => draftOf(st, p, isPre));
+  const [name, setName] = useState<string>(s.name || "");
+  const [dateLabel, setDateLabel] = useState<string>(s.dateLabel || "");
+  const [date, setDate] = useState<string>(s.date || "");
+  const [start, setStart] = useState<string>(s.start || "20:00");
+  const [zone, setZone] = useState<string>(st.zone);
+  const [pre, setPre] = useState<DraftTop[]>(() => toDraft(s.pre, true));
+  const [prog, setProg] = useState<DraftTop[]>(() => toDraft(s.prog, false));
+  const [err, setErr] = useState<string | null>(null);
+  const upd = (set: React.Dispatch<React.SetStateAction<DraftTop[]>>) => (id: string, patch: Partial<DraftTop>) => set((l) => l.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const updPre = upd(setPre), updProg = upd(setProg);
+  const save = async () => {
+    const r = await run("editShow", { name, dateLabel, date, start, zone, pre, prog }, "Show modifié — Chef et Opérateurs voient la même version.");
+    if (r.ok) close(); else setErr(r.msg || "Enregistrement refusé");
+  };
+  const row = (p: DraftTop, idx: number, onUpd: (id: string, patch: Partial<DraftTop>) => void, onDel: (() => void) | null) => topRow(start, p, idx, onUpd, onDel);
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 py-6">
       <div className="min-h-full flex items-center justify-center px-3">
