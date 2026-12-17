@@ -41,9 +41,8 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - Les tops passés quittent la liste. Ajouter ou modifier un top : EDIT. Une ligne « Note du Chef » reste dans EDIT.
 - **Top sans temps** (case « Sans temps » dans Ajouter un top ou EDIT) : aucun compte à rebours, ne part jamais seul. Le Chef clique « 📣 DONNER LE TOP » ;
   le chrono, le mode AUTO/MANUEL et les autres tops ne bougent pas. L'heure est facultative et seulement indicative (« vers 20:25 »). En JSON : `"free": true`.
-- **AUTO** : les tops partent seuls à leur heure. **MANUEL** (✋ CHEF PREND LA MAIN) : à T-10 le chrono s'arrête et attend le Chef ;
-  « RELANCER LE TOP » repart de T-10 à T-0 puis repasse en AUTO. Les opérateurs voient « SHOW EN MANUEL ».
-- **Standby obligatoire** (case à cocher) : s'il manque un standby à T-10, le top ne part pas, le show passe en « Chef prend la main » et tout attend. Quand le Chef valide, le décompte repart de T-10, les tops suivants sont décalés d'autant et le show repasse en AUTO. Vaut aussi en Show test.
+- **AUTO** : tout s'enchaîne à l'heure, standby ou non. **CHEF PREND LA MAIN** : chaque top s'arrête à T-10 et attend ; le Chef clique, T-10 puis GO, et on reste dans ce mode jusqu'au clic sur AUTO.
+- **Standby obligatoire** (case à cocher), en AUTO : s'il manque un standby à T-10, le top ne part pas, le show passe en « Chef prend la main » et tout attend. Quand le Chef clique « ▶ GO TOP », le décompte repart de T-10, les tops suivants sont décalés d'autant et le show repasse en AUTO. Vaut aussi en Show test.
   Le Chef peut valider un standby à la main en touchant le poste.
 - **Répétition** : même GO SHOW que le vrai show, puis Reset pour revenir au début. (L'ancien mode « Show test » n'a plus de bouton.)
 - **Pause** fige les chronos (live et test), reprise sur le même bouton. **Stop** efface « TOP LANCÉ » (et arrête le test).

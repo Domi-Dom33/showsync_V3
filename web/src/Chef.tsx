@@ -120,7 +120,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   // À T-10 (et tant que le top est retenu) : seul le top concerné clignote en rouge
   const blinkId = nextTop && st.started && !st.paused && (held || (nextDiff >= 0 && nextDiff <= 10)) ? nextTop.id : null;
   const inWindow = !!nextTop && st.started && !held && !st.paused && nextDiff >= 0 && nextDiff <= 10;
-  const allOkNext = nextTop ? nextTop.operators.every((op) => st.standby[nextTop.id]?.[op]) : false;
   const waitingPostes = nextTop ? nextTop.operators.filter((op) => !st.standby[nextTop.id]?.[op]) : [];
   const pendingDelays = (st.delays || []).filter((x) => { const t = byId(x.topId); return x.status === "pending" && !!t && isPendingTop(t, st); });
   // Standby reçu à l'instant d'un poste (pas ceux validés par le Chef) : sa ligne clignote en vert 10 s
@@ -132,11 +131,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
 
   const chefDisabled = !nextTop || !!st.go;
   const chefLabel = !nextTop ? (test ? "✅ TEST TERMINÉ" : "✅ SHOW TERMINÉ")
-    : held && st.hold?.reason === "standby" && !allOkNext ? "⚠️ VALIDER LE TOP QUAND MÊME"
-    : held ? "✅ VALIDER LE TOP"
-    : st.mode === "manuel" ? "▶ RELANCER LE TOP - REPARTIR EN AUTO"
-    : st.go ? `GO SHOW · T-${goSec}`
-    : goReady ? "▶ GO SHOW"
+    : held || st.mode === "manuel" ? "▶ GO TOP"
     : test ? "🧪 TEST - LANCER LE TOP SUIVANT"
     : "▶ LANCER LE TOP SUIVANT";
 
@@ -210,7 +205,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               </select>
             </label>
             <button onClick={() => { setShowMenu(false); run("sync"); }} title="Remet tout de suite tous les téléphones et la page Chef à l'heure du serveur" className={`px-4 py-2 rounded-full text-sm font-bold border whitespace-nowrap ${syncBanner ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-[var(--line)] hover:bg-[var(--surface-2)]"}`}>{syncBanner ? "✅ Synchronisé" : "🔄 Synchronisation Serveur"}</button>
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : à T-10, si un poste concerné n'a pas donné son standby, le Chef reprend la main. Décoché : les tops partent sans vérification."><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> ⏺ Standby obligatoire</label>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : en AUTO, s'il manque un standby à T-10, le top attend ta validation. Décoché : en AUTO tout s'enchaîne, standby ou non."><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> ⏺ Standby obligatoire</label>
               {goReady && <button onClick={go} title="Décompte T-10 sur tous les postes, puis le premier top part" className="go-show px-5 py-2.5 rounded-full text-base font-black bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap">▶ GO SHOW</button>}
             </div>
             <div className="ml-auto flex flex-wrap justify-end items-center gap-2 sm:gap-4">
@@ -230,7 +225,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           {launchedTop && st.fired[launchedTop.id] && <div className="bg-[var(--accent)] text-white text-center text-sm font-bold py-1.5 px-3">● TOP LANCÉ — {launchedTop.title} · {fmtHM(st.launched!.at, tz)} · {test ? "TEST" : st.mode === "auto" && !launchedTop.free ? "AUTO" : "CHEF"}</div>}
           {test && <div className="bg-[#ffb020] text-black text-center text-sm font-bold py-1.5 px-3">{testWaiting ? "🧪 SHOW TEST — clique sur GO SHOW, ou choisis un top sur la timeline" : <>🧪 SHOW TEST — heure du show : <span className="mono">{testClock}</span></>}</div>}
           {st.go && <div className="bg-emerald-600 text-white text-center text-base font-black py-2 px-3">▶ GO SHOW dans <span className="mono">{goSec}</span> s — {st.go.title}{st.paused ? " · en pause" : ""} <button onClick={() => run(test ? "reset" : "stop")} className="ml-3 px-3 py-1 rounded-full bg-white text-[#111827] text-sm">Annuler</button></div>}
-          {held && nextTop && <div className="bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">⏸ EN ATTENTE DE TA VALIDATION — {nextTop.title}{waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : " · tous les postes sont prêts"}</div>}
+          {held && nextTop && <div className="bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">{st.hold?.reason === "manuel" ? "✋ À TOI DE LANCER" : "⏸ EN ATTENTE DES STANDBY"} — {nextTop.title}{waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : " · tous les postes sont prêts"}</div>}
           {syncBanner && <div className="bg-emerald-600 text-white text-center text-sm font-bold py-1.5 px-3">✅ Synchro envoyée — tout le monde synchronisé à {fmtClock(st.lastSync!.at, tz)}</div>}
           {msg && <div className={`text-center text-sm font-bold py-1.5 px-3 ${msg.kind === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>{msg.text}</div>}
         </header>
@@ -402,7 +397,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                 <button onClick={() => run("mode", { mode: "auto" })} className={`px-3 py-3 rounded-xl text-sm font-bold border flex items-center justify-center gap-1.5 ${st.mode === "auto" ? "bg-white text-[#111827] border-white" : "bg-white/10 text-white border-white/25"}`}>🔁 AUTO-ENCHAÎNEMENT</button>
                 <button onClick={() => run("mode", { mode: "manuel" })} className={`px-3 py-3 rounded-xl text-sm font-bold border flex items-center justify-center gap-1.5 ${st.mode === "manuel" ? "bg-amber-400 border-amber-400 text-black" : "bg-white/10 text-white border-white/25"}`}>✋ CHEF PREND LA MAIN</button>
               </div>
-              <button onClick={() => (goReady ? go() : run("next"))} disabled={chefDisabled} className={`mt-3 w-full ${goReady ? "bg-emerald-600 hover:bg-emerald-700" : "bg-[var(--accent)] hover:bg-[var(--accent-dark)]"} disabled:opacity-50 disabled:cursor-not-allowed text-white px-6 py-4 rounded-2xl text-[clamp(16px,2.5vw,20px)] font-black tracking-tight shadow-md inline-flex items-center justify-center gap-2`}>{chefLabel}</button>
+              <button onClick={() => (goReady ? go() : run("next"))} disabled={chefDisabled} className={`mt-3 w-full ${goReady || held || (st.mode === "manuel" && nextTop) ? "bg-emerald-600 hover:bg-emerald-700" : "bg-[var(--accent)] hover:bg-[var(--accent-dark)]"} disabled:opacity-50 disabled:cursor-not-allowed text-white px-6 py-4 rounded-2xl text-[clamp(16px,2.5vw,20px)] font-black tracking-tight shadow-md inline-flex items-center justify-center gap-2`}>{chefLabel}</button>
               {fromTop && !st.go && <button onClick={() => goFrom(fromTop)} className="mt-3 w-full px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-base font-black leading-tight [overflow-wrap:anywhere]">▶ Reprendre à {realHM(fromTop)}<span className="block text-sm font-bold mt-0.5">{fromTop.title}</span></button>}
               <div className="mt-3 flex gap-2">
                 <button onClick={() => (st.paused && fromTop ? goFrom(fromTop) : run("pause"))} className={`flex-1 px-4 rounded-full text-sm font-bold py-2.5 bg-white/10`}>{st.paused ? "▶ Reprendre" : "⏸ Pause"}</button>

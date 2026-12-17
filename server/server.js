@@ -98,7 +98,7 @@ function defaultShows() {
   return DEFAULTS.shows.map((s) => ({ ...clone(s), date: '', pre: clone(DEFAULTS.pre) }));
 }
 function newRuntime() {
-  return { checks: {}, go: null, goBefore: null, startMs: null, shift: {}, fired: {}, skipped: {}, done: {}, standby: {}, missing: {}, checked: {}, delays: [], launched: null, hold: null, chronoStart: null, paused: false, pausedAt: null, pausedFor: null, mode: 'auto', run: 'live' };
+  return { checks: {}, armed: null, go: null, goBefore: null, startMs: null, shift: {}, fired: {}, skipped: {}, done: {}, standby: {}, missing: {}, checked: {}, delays: [], launched: null, hold: null, chronoStart: null, paused: false, pausedAt: null, pausedFor: null, mode: 'auto', run: 'live' };
 }
 
 let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true, manualStart: false }, rt: newRuntime() };
@@ -192,12 +192,14 @@ function relaunch(tops, now) {
     return;
   }
   // MANUEL : « RELANCER LE TOP » → repart de T-10 et repasse en AUTO.
+  // Show retenu pour un standby manquant : on repasse en AUTO. « Chef prend la main » choisi par le Chef : on y reste.
   const nxt = nextTop(tops);
-  db.rt.mode = 'auto';
+  if (nxt && !db.rt.hold && db.rt.armed === nxt.id && nxt.target - now <= 10000) return; // déjà en décompte
+  if (db.rt.hold && db.rt.hold.reason === 'standby') db.rt.mode = 'auto';
   db.rt.run = 'live';
   if (!nxt) { db.rt.hold = null; return; }
   shiftFrom(tops, nxt.index, now + 10000 - nxt.target);
-  db.rt.checked[nxt.id] = true; // le Chef a repris : pas de nouveau contrôle standby
+  db.rt.armed = nxt.id; db.rt.checked[nxt.id] = true; // le Chef a repris : pas de nouveau contrôle standby
   db.rt.hold = null;
 }
 function setPaused(p, now) {
@@ -243,7 +245,7 @@ function jumpTest(tops, t, now) {
    quoi qu'il arrive (heure, standby, mode) et toute la conduite se cale dessus. topId = top choisi sur la timeline : on repart de là. */
 const started = () => (test ? !!(test.go || test.launched) : !!(db.rt.go || db.rt.chronoStart));
 function goArm(rt, t, before) {
-  rt.checked[t.id] = true; rt.hold = null; rt.mode = 'auto'; rt.run = 'live'; rt.go = { topId: t.id }; rt.goBefore = before;
+  rt.armed = t.id; rt.checked[t.id] = true; rt.hold = null; rt.run = 'live'; rt.go = { topId: t.id }; rt.goBefore = before;
   return { ok: true };
 }
 function goShow(now, topId) {
@@ -327,7 +329,7 @@ function tick() {
   if (!nxt) return;
   const rem = nxt.target - now;
   if (rem <= 10000 && rem > -SKIP_LATE_MS) {
-    if (rt.mode === 'manuel') { rt.hold = { topId: nxt.id, index: nxt.index, start: nxt.target - 10000, reason: 'manuel' }; changed(); return; }
+    if (rt.mode === 'manuel' && rt.armed !== nxt.id) { rt.hold = { topId: nxt.id, index: nxt.index, start: nxt.target - 10000, reason: 'manuel' }; changed(); return; }
     if (!rt.checked[nxt.id]) {
       rt.checked[nxt.id] = true;
       const missing = nxt.operators.filter((op) => !(rt.standby[nxt.id] || {})[op]);
@@ -545,8 +547,8 @@ function act(action, a, from) {
     }
     case 'relaunch': relaunch(tops, now); break;
     case 'mode': {
-      if (a.mode === 'auto') { if ((test || rt).hold) relaunch(tops, now); else rt.mode = 'auto'; }
-      else rt.mode = 'manuel';
+      if (a.mode === 'auto') { if ((test || rt).hold) relaunch(tops, now); rt.mode = 'auto'; }
+      else { rt.mode = 'manuel'; rt.armed = null; }
       break;
     }
     case 'pause': setPaused(!rt.paused, now); break;
