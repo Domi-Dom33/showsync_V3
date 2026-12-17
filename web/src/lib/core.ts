@@ -18,6 +18,7 @@ export type ShowState = {
   done: Record<string, Record<string, number>>; standby: Record<string, Record<string, { at: number; by: string }>>;
   missing: Record<string, string[]>; nextIndex: number | null; chronoStart: number | null;
   settings: { showReal: boolean; boucans: boolean; requireStandby: boolean; manualStart: boolean };
+  seek: { at: number; pos: number } | null;
   started: boolean; go: { topId: string; title: string; at: number } | null;
   lastSync: { at: number } | null; chefConnected: boolean;
   tops: Top[]; delays: Delay[];

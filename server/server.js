@@ -98,7 +98,7 @@ function defaultShows() {
   return DEFAULTS.shows.map((s) => ({ ...clone(s), date: '', pre: clone(DEFAULTS.pre) }));
 }
 function newRuntime() {
-  return { checks: {}, armed: null, go: null, goBefore: null, startMs: null, shift: {}, fired: {}, skipped: {}, done: {}, standby: {}, missing: {}, checked: {}, delays: [], launched: null, hold: null, chronoStart: null, paused: false, pausedAt: null, pausedFor: null, mode: 'auto', run: 'live' };
+  return { checks: {}, seek: null, armed: null, go: null, goBefore: null, startMs: null, shift: {}, fired: {}, skipped: {}, done: {}, standby: {}, missing: {}, checked: {}, delays: [], launched: null, hold: null, chronoStart: null, paused: false, pausedAt: null, pausedFor: null, mode: 'auto', run: 'live' };
 }
 
 let db = { shows: defaultShows(), currentShowId: 'cloture', zone: 'paris', settings: { showReal: true, boucans: true, requireStandby: true, manualStart: false }, rt: newRuntime() };
@@ -210,7 +210,7 @@ function setPaused(p, now) {
   if (rt.pausedFor === 'test' && test) { test.anchor += delta; if (test.hold) test.hold.start += delta; }
   if (rt.pausedFor === 'live') {
     const tops = buildTops();
-    for (const t of tops) if (isPending(t)) rt.shift[t.id] = (rt.shift[t.id] || 0) + delta;
+    for (const t of tops) if (!t.free) rt.shift[t.id] = (rt.shift[t.id] || 0) + delta;
     if (rt.hold) rt.hold.start += delta;
     if (rt.chronoStart) rt.chronoStart += delta;
   }
@@ -283,6 +283,32 @@ function goShow(now, topId) {
   if (!t) return { ok: false, msg: 'Aucun top à lancer' };
   shiftFrom(tops, 0, now + 10000 - t.target);
   return goArm(rt, t, before);
+}
+/* Barre de la timeline : place le show à une position de la conduite (en secondes), sans lancer de top.
+   Jamais à moins de 10 s du top suivant : les postes ont toujours leur T-10. */
+function seekShow(now, pos) {
+  if (test || !started()) return { ok: false, msg: 'Lance d’abord le show avec GO SHOW' };
+  const rt = db.rt;
+  const tops = buildTops().filter((t) => !t.free);
+  const prog = tops.filter((t) => !t.pre);
+  if (!Number.isFinite(pos) || !prog.length || goView(tops, rt.fired)) return { ok: false, msg: 'Impossible pendant le décompte' };
+  const last = prog[prog.length - 1];
+  let p = Math.min(Math.max(pos, prog[0].offset), last.offset + last.duration);
+  const nxt = tops.find((t) => t.offset > p);
+  if (nxt) { const cur = tops.filter((t) => t.offset <= p).pop(); p = Math.max(cur ? cur.offset : p, Math.min(p, nxt.offset - 10)); }
+  const before = clone({ ...rt, goBefore: null, seek: null });
+  const ref = rt.paused && rt.pausedAt ? rt.pausedAt : now; // en pause : on déplace, et ça reste en pause
+  for (const t of tops) {
+    rt.shift[t.id] = ref + (t.offset - p) * 1000 - t.base;
+    delete rt.checked[t.id]; delete rt.missing[t.id];
+    if (t.offset <= p) { if (!rt.fired[t.id]) rt.skipped[t.id] = now; continue; }
+    if (rt.fired[t.id] || rt.skipped[t.id]) { delete rt.fired[t.id]; delete rt.skipped[t.id]; delete rt.done[t.id]; delete rt.standby[t.id]; }
+  }
+  const depart = tops.find((t) => DEPART.test(t.title) || !t.pre);
+  rt.chronoStart = ref - (p - depart.offset) * 1000;
+  rt.launched = null; rt.hold = null; rt.armed = null; rt.run = 'live'; rt.go = { topId: null }; rt.goBefore = null;
+  rt.seek = { at: now, pos: p, before };
+  return { ok: true };
 }
 function stopTest() {
   if (db.rt.paused && db.rt.pausedFor === 'test') { db.rt.paused = false; db.rt.pausedAt = null; db.rt.pausedFor = null; }
@@ -405,6 +431,7 @@ function view(role, poste) {
     settings: db.settings,
     started: started(),
     go: goView(tops, fired),
+    seek: role === 'chef' && db.rt.seek ? { at: db.rt.seek.at, pos: db.rt.seek.pos } : null,
     lastSync,
     chefConnected: summary.chef > 0,
   };
@@ -503,7 +530,7 @@ function editShow(d) {
 }
 
 /* ---------------- Actions HTTP ---------------- */
-const CHEF_ACTIONS = new Set(['goShow', 'next', 'launch', 'relaunch', 'mode', 'pause', 'stop', 'test', 'testReal', 'sync', 'standbyForce', 'delayResolve', 'selectShow', 'zone', 'importShow', 'editShow', 'addTop', 'deleteTop', 'addCheck', 'deleteCheck', 'toggleCheck', 'setting', 'reset']);
+const CHEF_ACTIONS = new Set(['goShow', 'seek', 'undoSeek', 'next', 'launch', 'relaunch', 'mode', 'pause', 'stop', 'test', 'testReal', 'sync', 'standbyForce', 'delayResolve', 'selectShow', 'zone', 'importShow', 'editShow', 'addTop', 'deleteTop', 'addCheck', 'deleteCheck', 'toggleCheck', 'setting', 'reset']);
 function act(action, a, from) {
   const now = Date.now();
   const rt = db.rt;
@@ -513,6 +540,12 @@ function act(action, a, from) {
   const dn = test ? test.done : rt.done;
   const miss = (test || rt).missing;
   switch (action) {
+    case 'seek': return changed(), seekShow(now, Number(a.pos));
+    case 'undoSeek': {
+      if (!rt.seek || now - rt.seek.at > 15000) return { ok: false, msg: 'Trop tard pour annuler' };
+      db.rt = { ...newRuntime(), ...rt.seek.before };
+      break;
+    }
     case 'goShow': return changed(), goShow(now, a.topId);
     case 'next': {
       if (!started()) return changed(), goShow(now);

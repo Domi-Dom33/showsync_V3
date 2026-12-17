@@ -82,6 +82,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const go = () => { setFromId(null); setSelectedId(null); run("goShow"); };
   const goFrom = (t: Top) => { setFromId(null); setSelectedId(null); run("goShow", { topId: t.id }); };
   const pickTimeline = (t: Top) => {
+    if (Date.now() - dragEnd.current < 400) return; // fin de glissement, pas un clic
     if (fromId === t.id) { setFromId(null); setSelectedId(null); return; }
     setSelectedId(t.id); setFromId(t.id); // le show ne bouge pas tant qu'on n'a pas cliqué sur Reprendre
   };
@@ -94,14 +95,44 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const timed = prog.filter((t) => !t.free); // conduite minutée (timeline, durée)
   // Barre de lecture de la timeline : avance dans le bloc du top en cours, jusqu'au prochain top
   const nextPos = nextTop ? timed.findIndex((t) => t.id === nextTop.id) : timed.length; // -1 : le prochain est encore « avant le show »
-  const headIdx = Math.max(0, nextPos - 1);
+  // Glisser la barre : `drag` = position visée dans la conduite (secondes), rien n'est envoyé avant de lâcher
+  const [drag, setDrag] = useState<number | null>(null);
+  const dragEnd = useRef(0);
+  const tlRef = useRef<HTMLDivElement>(null);
+  const segEnd = (i: number) => (timed[i + 1] ? timed[i + 1].offset : timed[i].offset + timed[i].duration);
+  const snap = (p: number) => { // jamais à moins de 10 s du top suivant
+    const i = timed.findIndex((_, k) => p < segEnd(k));
+    return i < 0 || !timed[i + 1] ? p : Math.max(timed[i].offset, Math.min(p, timed[i + 1].offset - 10));
+  };
+  const posAt = (x: number) => {
+    const segs = [...(tlRef.current?.children || [])].map((el) => el.getBoundingClientRect());
+    if (!segs.length) return 0;
+    let i = segs.findIndex((r) => x < r.right); if (i < 0) i = segs.length - 1;
+    const f = Math.min(1, Math.max(0, (x - segs[i].left) / segs[i].width));
+    return snap(timed[i].offset + f * (segEnd(i) - timed[i].offset));
+  };
+  const startDrag = (e: React.PointerEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    const x0 = e.clientX; let pos: number | null = null;
+    const move = (ev: PointerEvent) => { if (pos === null && Math.abs(ev.clientX - x0) < 4) return; pos = posAt(ev.clientX); setDrag(pos); };
+    const stop = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel); dragEnd.current = Date.now(); };
+    const cancel = () => { stop(); setDrag(null); };
+    const up = async () => { stop(); if (pos !== null) await run("seek", { pos }); setDrag(null); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", cancel);
+  };
+  const dragSeg = drag === null ? -1 : Math.max(0, timed.findIndex((_, k) => drag < segEnd(k)) < 0 ? timed.length - 1 : timed.findIndex((_, k) => drag < segEnd(k)));
+  const dragNext = drag === null ? undefined : timed[dragSeg + 1];
+  const posClock = (p: number) => fmtClock(st.show.startMs + p * 1000, tz);
+  const headIdx = drag !== null ? dragSeg : Math.max(0, nextPos - 1);
   const headFrac = (() => {
     const c = timed[headIdx];
+    if (drag !== null && c) return Math.min(1, Math.max(0, (drag - c.offset) / Math.max(1, segEnd(headIdx) - c.offset)));
     if (!c || !st.started || nextPos < 1) return 0;
-    if (!nextTop) return Math.min(1, Math.max(0, (ne - (st.fired[c.id] ?? ne)) / (c.duration * 1000)));
+    if (!nextTop) return Math.min(1, Math.max(0, (ne - c.target) / (c.duration * 1000)));
     const gap = nextTop.base - c.base;
     return gap > 0 ? Math.min(1, Math.max(0, 1 - (effTarget(nextTop, st, now) - ne) / gap)) : 1;
   })();
+  const canDrag = st.started && !st.go && !test;
   const freeWaiting = tops.filter((t) => isFreeWaiting(t, st) );
   const giveTop = (t: Top) => run("launch", { topId: t.id }, `Top donné : ${t.title}`);
   const totalDur = timed.reduce((a, p) => a + p.duration, 0);
@@ -212,9 +243,9 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               <button onClick={toggleFullscreen} className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-full bg-[var(--surface-2)] border border-[var(--line)] hover:bg-white"><Maximize size={14} /> {fullscreen ? "Quitter plein écran" : "Plein écran"}</button>
               {/* Prochain top : toujours visible, à côté de l'heure */}
               <div className={`rounded-xl px-4 py-2 border min-w-[190px] max-w-[min(420px,60vw)] ${blinkId ? "blink-top" : ""} ${!nextTop || ((nextDiff > 60 || !st.started) && !test) ? "bg-[#111827] text-white border-[#111827]" : ""}`} style={nextTop && ((nextDiff <= 60 && st.started) || test) ? cellStyle(Math.max(0, nextDiff), test) : undefined}>
-                <p className="text-[11px] font-black tracking-widest uppercase leading-none opacity-80">Prochain top</p>
-                <p className="mono font-black tabular-nums leading-none mt-1.5 text-[clamp(26px,3.4vw,42px)]">{held ? "T-10" : !nextTop ? "Terminé" : !st.started && nextDiff <= 0 ? "GO ?" : fmtCountdown(nextDiff)}</p>
-                {nextTop && <p className="text-xs font-bold leading-tight mt-1.5 truncate" title={nextTop.title}>{liveHM(nextTop)} · {nextTop.title}</p>}
+                <p className="text-[11px] font-black tracking-widest uppercase leading-none opacity-80">{drag !== null ? "Aperçu · prochain top" : "Prochain top"}</p>
+                <p className="mono font-black tabular-nums leading-none mt-1.5 text-[clamp(26px,3.4vw,42px)]">{drag !== null ? (dragNext ? fmtCountdown(Math.ceil(dragNext.offset - drag)) : "Terminé") : held ? "T-10" : !nextTop ? "Terminé" : !st.started && nextDiff <= 0 ? "GO ?" : fmtCountdown(nextDiff)}</p>
+                {(drag !== null ? dragNext : nextTop) && <p className="text-xs font-bold leading-tight mt-1.5 truncate">{drag !== null ? `${realHM(dragNext!)} · ${dragNext!.title}` : `${liveHM(nextTop!)} · ${nextTop!.title}`}</p>}
               </div>
               <div className="text-right">
                 <div className="mono text-[clamp(20px,3vw,32px)] leading-none font-bold tabular-nums">{fmtClock(now, tz)}</div>
@@ -225,6 +256,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           {launchedTop && st.fired[launchedTop.id] && <div className="bg-[var(--accent)] text-white text-center text-sm font-bold py-1.5 px-3">● TOP LANCÉ — {launchedTop.title} · {fmtHM(st.launched!.at, tz)} · {test ? "TEST" : st.mode === "auto" && !launchedTop.free ? "AUTO" : "CHEF"}</div>}
           {test && <div className="bg-[#ffb020] text-black text-center text-sm font-bold py-1.5 px-3">{testWaiting ? "🧪 SHOW TEST — clique sur GO SHOW, ou choisis un top sur la timeline" : <>🧪 SHOW TEST — heure du show : <span className="mono">{testClock}</span></>}</div>}
           {st.go && <div className="bg-emerald-600 text-white text-center text-base font-black py-2 px-3">▶ GO SHOW dans <span className="mono">{goSec}</span> s — {st.go.title}{st.paused ? " · en pause" : ""} <button onClick={() => run(test ? "reset" : "stop")} className="ml-3 px-3 py-1 rounded-full bg-white text-[#111827] text-sm">Annuler</button></div>}
+          {st.seek && now - st.seek.at < 12000 && <div className="bg-[#111827] text-white text-center text-sm font-black py-1.5 px-3">⏩ Show placé à {posClock(st.seek.pos)} <button onClick={() => run("undoSeek", {}, "Le show est revenu où il était.")} className="ml-3 px-3 py-1 rounded-full bg-white text-[#111827] text-sm">Annuler</button></div>}
           {held && nextTop && <div className="bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">{st.hold?.reason === "manuel" ? "✋ À TOI DE LANCER" : "⏸ EN ATTENTE DES STANDBY"} — {nextTop.title}{waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : " · tous les postes sont prêts"}</div>}
           {syncBanner && <div className="bg-emerald-600 text-white text-center text-sm font-bold py-1.5 px-3">✅ Synchro envoyée — tout le monde synchronisé à {fmtClock(st.lastSync!.at, tz)}</div>}
           {msg && <div className={`text-center text-sm font-bold py-1.5 px-3 ${msg.kind === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>{msg.text}</div>}
@@ -340,14 +372,16 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
 
           {/* TIMELINE — toujours à l'écran, la liste des tops défile derrière */}
           <div className="sticky bottom-2 z-30 bg-white rounded-2xl border border-[var(--line)] shadow-[0_-6px_24px_rgba(17,24,39,.18)] p-3 sm:p-4">
-            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">clique un top pour reprendre de là</span></h2><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
-            <div className="mt-2 flex h-16 rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
+            {drag !== null && <div className="absolute left-1/2 -translate-x-1/2 -top-12 px-5 py-2 rounded-full bg-[#111827] text-white font-black whitespace-nowrap shadow-lg">Heure du show : <span className="mono text-lg">{posClock(drag)}</span></div>}
+            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">glisse la barre pour avancer ou reculer · clique un top pour reprendre de là</span></h2><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
+            <div ref={tlRef} className="mt-2 flex h-16 rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
               {timed.map((p, i) => (
                 <button key={p.id} onClick={() => pickTimeline(p)} title={p.title} className={`relative min-w-[72px] flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${fromId === p.id ? "ring-4 ring-inset ring-white" : !isPendingTop(p, st) && i !== headIdx ? "opacity-40" : ""}`} style={{ flexGrow: p.duration, background: p.color }}>
                   <span className="[overflow-wrap:anywhere] leading-tight">{p.title.split("·")[0]}</span>
                   {i === headIdx && st.started && <>
                     <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-white/30 pointer-events-none" style={{ width: `${headFrac * 100}%` }} />
-                    <span data-playhead aria-hidden="true" className="absolute inset-y-0 w-[5px] -ml-[2px] bg-white pointer-events-none z-10" style={{ left: `clamp(2px, ${headFrac * 100}%, calc(100% - 3px))`, boxShadow: "0 0 0 2px #111827, 0 0 10px 3px rgba(255,255,255,.9)", transition: "left .25s linear" }} />
+                    <span data-playhead aria-hidden="true" className="absolute inset-y-0 w-[5px] -ml-[2px] bg-white pointer-events-none z-10" style={{ left: `clamp(2px, ${headFrac * 100}%, calc(100% - 3px))`, boxShadow: "0 0 0 2px #111827, 0 0 10px 3px rgba(255,255,255,.9)", transition: drag === null ? "left .25s linear" : "none" }} />
+                    {canDrag && <span data-handle title="Glisse pour avancer ou reculer le show" onPointerDown={startDrag} onClick={(e) => e.stopPropagation()} className="absolute inset-y-0 w-9 -ml-[18px] z-20 cursor-ew-resize grid place-items-center" style={{ left: `clamp(8px, ${headFrac * 100}%, calc(100% - 8px))`, touchAction: "none" }}><span className="w-5 h-7 rounded-md bg-white border-2 border-[#111827] text-[#111827] text-[10px] font-black grid place-items-center shadow">⇔</span></span>}
                   </>}
                 </button>
               ))}
