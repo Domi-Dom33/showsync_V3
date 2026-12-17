@@ -1,12 +1,12 @@
 #!/bin/bash
-# A lancer sur proxmox1 (root). Installe le « Top sans temps » dans le conteneur ShowSync.
+# A lancer sur proxmox1 (root). Installe la derniere version de ShowSync dans le conteneur ShowSync.
 # Verifie la version en place, sauvegarde, installe, controle, et remet l'ancienne version si ca echoue.
 set -u
-VERSION=4ad0821ba8a620af5c16d5d9adb5c2ceabc4d84d
-ATTENDU="22b0d08e15e6d7983990414086b2da048d20495517e7d1df8d671408d9d122f5  server/server.js
-d7134b97db9a3fb70d836953b1830afe5056c435de612e69f9021ff9cfe86a2f  public/chef.html
-fa2297ee5ebe04d57eac9eea5c0fedf7ba927d16496a5002949232401e58228c  public/operateur.html"
-NOUVEAU="f87b7d55b5b7849ab7c81d441859fe6f61a534d56b035a0fca010b789aef680b  server/server.js"
+VERSION=e5c5c599932604c980eb2c1b16f2668fc277b82b
+ATTENDU="f87b7d55b5b7849ab7c81d441859fe6f61a534d56b035a0fca010b789aef680b  server/server.js
+e6115b02ed152238b53aac321e207df275311ae991a77d9df119b138c465a056  public/chef.html
+328b288b879b96dd5521e5994e1bd3b884ed3a1fafcfc4e389bf1caae58e4352  public/operateur.html"
+NOUVEAU="2fc64f6d37bc15f3452309b2c29ff0c31828ce34e090bb727a8fb38642ba8abc  public/chef.html"
 stop() { echo "ARRET : $1"; exit 1; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
@@ -41,7 +41,7 @@ controle() {
   done
   return 1
 }
-S=/root/sauvegardes-showsync/avant-top-sans-temps-$(date +%Y%m%d-%H%M%S)
+S=/root/sauvegardes-showsync/avant-maj-$(date +%Y%m%d-%H%M%S)
 mkdir -p "$S" && cp -a public server "$S/" || stop "sauvegarde impossible. Rien n'a ete modifie."
 [ ! -d data ] || cp -a data "$S/" || stop "sauvegarde impossible. Rien n'a ete modifie."
 echo "   sauvegarde : $S"
