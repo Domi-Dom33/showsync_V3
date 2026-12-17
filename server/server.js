@@ -416,7 +416,11 @@ function currentView(tops) {
   const c = currentTop(tops);
   if (!c) return null;
   const nxt = nextTop(tops), end = c.target + c.duration * 1000;
-  return { topId: c.id, title: c.title, at: c.target, endAt: nxt ? Math.min(end, nxt.target) : end, need: db.rt.fired[c.id] ? c.operators : [], fin: db.rt.fin[c.id] || {} };
+  // Temps mort : un trou est prévu avant le top suivant, et le top en cours est fini (FIN OK de tous ses postes, ou fin prévue s'il a été sauté)
+  const hole = nxt && nxt.offset - (c.offset + c.duration) >= 1;
+  const fins = Object.values(db.rt.fin[c.id] || {}).map((x) => x.at);
+  const deadAt = !hole || finMissing(c).length ? null : fins.length ? Math.max(...fins) : end;
+  return { deadAt, topId: c.id, title: c.title, at: c.target, endAt: nxt ? Math.min(end, nxt.target) : end, need: db.rt.fired[c.id] ? c.operators : [], fin: db.rt.fin[c.id] || {} };
 }
 // Décompte GO SHOW en cours : envoyé à TOUS les postes, concernés ou non par le premier top
 function goView(tops, fired) {

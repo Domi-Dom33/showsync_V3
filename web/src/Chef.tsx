@@ -112,16 +112,23 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const dragEnd = useRef(0);
   const tlRef = useRef<HTMLDivElement>(null);
   const segEnd = (i: number) => (timed[i + 1] ? timed[i + 1].offset : timed[i].offset + timed[i].duration);
+  // Blocs de la timeline : chaque top pendant sa durée, puis un « temps mort » s'il n'y a rien jusqu'au top suivant
+  type Seg = { t: Top; from: number; to: number; dead: boolean };
+  const segs: Seg[] = timed.flatMap((t, i) => {
+    const next = timed[i + 1], end = next ? Math.min(t.offset + t.duration, next.offset) : t.offset + t.duration;
+    return [{ t, from: t.offset, to: end, dead: false }, ...(next && next.offset - end >= 1 ? [{ t, from: end, to: next.offset, dead: true }] : [])];
+  });
+  const segAt = (p: number) => { const i = segs.findIndex((x) => p < x.to); return i < 0 ? Math.max(0, segs.length - 1) : i; };
   const snap = (p: number) => { // jamais à moins de 10 s du top suivant
     const i = timed.findIndex((_, k) => p < segEnd(k));
     return i < 0 || !timed[i + 1] ? p : Math.max(timed[i].offset, Math.min(p, timed[i + 1].offset - 10));
   };
   const posAt = (x: number) => {
-    const segs = [...(tlRef.current?.children || [])].map((el) => el.getBoundingClientRect());
-    if (!segs.length) return 0;
-    let i = segs.findIndex((r) => x < r.right); if (i < 0) i = segs.length - 1;
-    const f = Math.min(1, Math.max(0, (x - segs[i].left) / segs[i].width));
-    return snap(timed[i].offset + f * (segEnd(i) - timed[i].offset));
+    const box = [...(tlRef.current?.children || [])].map((el) => el.getBoundingClientRect());
+    if (!box.length) return 0;
+    let i = box.findIndex((q) => x < q.right); if (i < 0) i = box.length - 1;
+    const f = Math.min(1, Math.max(0, (x - box[i].left) / box[i].width));
+    return snap(segs[i].from + f * (segs[i].to - segs[i].from));
   };
   const startDrag = (e: React.PointerEvent) => {
     e.preventDefault(); e.stopPropagation();
@@ -135,15 +142,18 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const dragSeg = drag === null ? -1 : Math.max(0, timed.findIndex((_, k) => drag < segEnd(k)) < 0 ? timed.length - 1 : timed.findIndex((_, k) => drag < segEnd(k)));
   const dragNext = drag === null ? undefined : timed[dragSeg + 1];
   const posClock = (p: number) => fmtClock(st.show.startMs + p * 1000, tz);
-  const headIdx = drag !== null ? dragSeg : Math.max(0, nextPos - 1);
-  const headFrac = (() => {
-    const c = timed[headIdx];
-    if (drag !== null && c) return Math.min(1, Math.max(0, (drag - c.offset) / Math.max(1, segEnd(headIdx) - c.offset)));
-    if (!c || !st.started || nextPos < 1) return 0;
-    if (!nextTop) return Math.min(1, Math.max(0, (ne - c.target) / (c.duration * 1000)));
-    const gap = nextTop.base - c.base;
-    return gap > 0 ? Math.min(1, Math.max(0, 1 - (effTarget(nextTop, st, now) - ne) / gap)) : 1;
+  // Position du show dans la conduite (secondes), puis bloc et avancée dans ce bloc
+  const showPos = (() => {
+    if (drag !== null) return drag;
+    const c = timed[Math.max(0, nextPos - 1)];
+    if (!c || !st.started) return -Infinity;
+    if (nextPos < 1) return c.offset;
+    if (!nextTop) return c.offset + Math.min(c.duration, Math.max(0, (ne - c.target) / 1000));
+    return Math.min(nextTop.offset, Math.max(c.offset, nextTop.offset - (effTarget(nextTop, st, now) - ne) / 1000));
   })();
+  // Juste à la limite (top retenu ou prêt à partir), on reste au bout du bloc en cours
+  const headIdx = !Number.isFinite(showPos) ? 0 : nextTop && drag === null && nextPos >= 1 && showPos >= nextTop.offset ? Math.max(0, segs.findIndex((x) => x.t.id === nextTop.id) - 1) : segAt(showPos);
+  const headFrac = segs[headIdx] && Number.isFinite(showPos) ? Math.min(1, Math.max(0, (showPos - segs[headIdx].from) / Math.max(1, segs[headIdx].to - segs[headIdx].from))) : 0;
   useEffect(() => {
     const box = mobTl.current, el = box?.children[headIdx] as HTMLElement | undefined;
     if (box && el) box.scrollTo({ left: el.offsetLeft - box.offsetLeft - 24, behavior: "smooth" });
@@ -151,14 +161,13 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const infoTop = byId(infoId);
   // Notes (repères) : posées dans le bloc où elles tombent, sur deux lignes en alternance pour ne pas se chevaucher
   const marks = st.marks || [];
-  const showPos = !st.started ? -Infinity : drag !== null ? drag : timed[headIdx] ? timed[headIdx].offset + headFrac * (segEnd(headIdx) - timed[headIdx].offset) : -Infinity;
   const [noteEdit, setNoteEdit] = useState<{ id?: string; time: string; title: string } | null>(null);
   const planHM = (offset: number) => fmtPlan(st.show.startMs + offset * 1000, tz);
   const flags = (i: number, onTap: (m: Mark) => void) => marks.map((m, k) => {
-    const from = timed[i].offset, to = segEnd(i);
-    if (!((m.offset >= from || i === 0) && (m.offset < to || i === timed.length - 1))) return null;
+    const { from, to } = segs[i];
+    if (!((m.offset >= from || i === 0) && (m.offset < to || i === segs.length - 1))) return null;
     const f = Math.min(1, Math.max(0, (m.offset - from) / Math.max(1, to - from)));
-    const right = i === timed.length - 1 && f > 0.4;
+    const right = i === segs.length - 1 && f > 0.4;
     return (
       <React.Fragment key={m.id}>
         <span aria-hidden="true" className={`absolute bottom-0 w-0.5 bg-amber-400 z-10 ${m.offset <= showPos ? "opacity-40" : ""}`} style={{ left: `clamp(0px, ${f * 100}%, calc(100% - 2px))`, top: k % 2 ? 24 : 2 }} />
@@ -168,6 +177,11 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   });
   const infoMark = marks.find((m) => m.id === infoId);
   const canDrag = st.started && !st.go && !test;
+  const playhead = (<>
+                    <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-white/30 pointer-events-none" style={{ width: `${headFrac * 100}%` }} />
+                    <span data-playhead aria-hidden="true" className="absolute inset-y-0 w-[5px] -ml-[2px] bg-white pointer-events-none z-10" style={{ left: `clamp(2px, ${headFrac * 100}%, calc(100% - 3px))`, boxShadow: "0 0 0 2px #111827, 0 0 10px 3px rgba(255,255,255,.9)", transition: drag === null ? "left .25s linear" : "none" }} />
+                    {canDrag && !compact && <span data-handle title="Glisse pour avancer ou reculer le show" onPointerDown={startDrag} onClick={(e) => e.stopPropagation()} className="absolute inset-y-0 w-9 -ml-[18px] z-20 cursor-ew-resize grid place-items-center" style={{ left: `clamp(8px, ${headFrac * 100}%, calc(100% - 8px))`, touchAction: "none" }}><span className="w-5 h-7 rounded-md bg-white border-2 border-[#111827] text-[#111827] text-[10px] font-black grid place-items-center shadow">⇔</span></span>}
+  </>);
   const freeWaiting = tops.filter((t) => isFreeWaiting(t, st) );
   const giveTop = (t: Top) => run("launch", { topId: t.id }, `Top donné : ${t.title}`);
   const totalDur = timed.reduce((a, p) => a + p.duration, 0);
@@ -188,6 +202,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const inWindow = !!nextTop && st.started && !held && !st.paused && nextDiff >= 0 && nextDiff <= 10;
   // FIN OK : attendu des postes du top en cours, à partir d'1 min avant sa fin prévue
   const cur = st.current;
+  const deadNow = !!cur?.deadAt && !st.go && ne >= cur.deadAt;
   const finMissing = cur ? cur.need.filter((op) => !cur.fin[op]) : [];
   const finOpen = !!cur && !st.go && cur.endAt - ne <= 60000;
   const finWait = (op: string) => finOpen && finMissing.includes(op);
@@ -335,6 +350,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           <p className="text-[11px] font-black tracking-widest uppercase leading-none opacity-80">Prochain top</p>
           <p className="mono font-black tabular-nums leading-none mt-1.5" style={{ fontSize: "clamp(40px,12vw,84px)" }}>{held ? "T-10" : !nextTop ? "Terminé" : !st.started && nextDiff <= 0 ? "GO ?" : fmtCountdown(nextDiff)}</p>
           {nextTop && <p className="text-sm sm:text-lg font-bold leading-tight mt-1.5 [overflow-wrap:anywhere]">{liveHM(nextTop)} · {nextTop.title}</p>}
+          {deadNow && <p className="text-xs font-black mt-1 opacity-80">⏸ Temps mort depuis <span className="mono">{fmtHMSS(Math.max(0, Math.floor((ne - cur!.deadAt!) / 1000)))}</span></p>}
         </div>
       </header>
       {goBanner}
@@ -356,19 +372,22 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           <div className="rounded-2xl bg-white border border-[var(--line)] p-3">
             <p className="text-sm font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">touche un top pour voir le détail</span></p>
             <div ref={mobTl} data-mobtl className="mt-2 flex rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
-              {timed.map((t, i) => (
-                <div key={t.id} className="shrink-0 basis-[112px] min-w-0" style={{ flexGrow: segEnd(i) - t.offset }}>
+              {segs.map((sg, i) => { const t = sg.t; return (
+                <div key={t.id + (sg.dead ? "-vide" : "")} className="shrink-0 basis-[112px] min-w-0" style={{ flexGrow: sg.to - sg.from }}>
                 {marks.length > 0 && <div className="relative h-[48px]">{flags(i, (m) => setInfoId(m.id))}</div>}
-                <button onClick={() => setInfoId(t.id)} className={`relative w-full h-24 overflow-hidden flex flex-col items-center justify-center text-white px-1.5 ${nextTop?.id === t.id ? "ring-2 ring-inset ring-white" : ""} ${!isPendingTop(t, st) && i !== headIdx ? "opacity-40" : ""}`} style={{ background: t.color }}>
+                {sg.dead ? (
+                  <div data-dead title={`Temps mort · ${fmtDur(sg.to - sg.from)}`} className={`dead-time relative w-full h-24 overflow-hidden flex flex-col items-center justify-center text-center px-1 text-[11px] font-bold leading-tight text-[var(--muted)] ${sg.to <= showPos ? "opacity-40" : ""}`}>
+                    <span>Temps mort</span><span className="mono">{fmtDur(sg.to - sg.from)}</span>
+                    {i === headIdx && st.started && playhead}
+                  </div>
+                ) : (
+                <button onClick={() => setInfoId(t.id)} className={`relative w-full h-24 overflow-hidden flex flex-col items-center justify-center text-white px-1.5 ${nextTop?.id === t.id ? "ring-2 ring-inset ring-white" : ""} ${!isPendingTop(t, st) && segs[headIdx]?.t.id !== t.id ? "opacity-40" : ""}`} style={{ background: t.color }}>
                   <span className="mono text-sm font-bold">{liveHM(t)}</span>
                   <span className="w-full text-center text-xs font-bold leading-tight mt-0.5 line-clamp-3 break-words">{t.title}</span>
-                  {i === headIdx && st.started && <>
-                    <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-white/30 pointer-events-none" style={{ width: `${headFrac * 100}%` }} />
-                    <span data-playhead aria-hidden="true" className="absolute inset-y-0 w-[5px] -ml-[2px] bg-white pointer-events-none z-10" style={{ left: `clamp(2px, ${headFrac * 100}%, calc(100% - 3px))`, boxShadow: "0 0 0 2px #111827, 0 0 10px 3px rgba(255,255,255,.9)", transition: "left .25s linear" }} />
-                  </>}
-                </button>
+                  {i === headIdx && st.started && playhead}
+                </button>)}
                 </div>
-              ))}
+              ); })}
             </div>
           </div>
           {freeCard}
@@ -463,6 +482,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-red-50 text-[var(--accent)] text-xs font-bold shrink-0"><Radio size={14} /> Silence radio</span>
+              {deadNow && <span data-deadnow className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-amber-100 text-amber-800 text-xs font-black shrink-0">⏸ Temps mort depuis <span className="mono">{fmtHMSS(Math.max(0, Math.floor((ne - cur!.deadAt!) / 1000)))}</span></span>}
               <span className="text-xs text-white/70 [overflow-wrap:anywhere]">Coulisses · micros coupés sauf régie</span>
             </div>
           </div>
@@ -516,9 +536,12 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             <div className="divide-y divide-[var(--line)]">
               {prog.filter(visible).length === 0 && <p className="px-5 py-6 text-sm text-[var(--muted)]">Tous les tops sont passés. Reset pour revenir au début.</p>}
               {prog.filter(visible).map((p) => {
+                const k = timed.findIndex((x) => x.id === p.id), hole = k > 0 ? p.offset - (timed[k - 1].offset + timed[k - 1].duration) : 0;
                 const diff = d(p); const active = selectedId === p.id; const isNext = nextTop?.id === p.id; const pend = isPendingTop(p, st);
                 return (
-                  <div key={p.id} onClick={() => setSelectedId(p.id)} className={`px-4 sm:px-5 py-3.5 flex flex-wrap items-center gap-3 cursor-pointer ${active || isNext ? "bg-red-50/80 border-l-4 border-l-[var(--accent)]" : ""} ${!pend ? "opacity-70" : ""} ${blinkId === p.id ? "blink-red" : ""}`}>
+                  <React.Fragment key={p.id}>
+                  {hole >= 1 && <div data-hole className="dead-time px-4 sm:px-5 py-2 flex items-center gap-2 text-xs font-bold text-[var(--muted)]"><span className="mono">{planHM(p.offset - hole)} → {planHM(p.offset)}</span> Temps mort · {fmtDur(hole)}</div>}
+                  <div onClick={() => setSelectedId(p.id)} className={`px-4 sm:px-5 py-3.5 flex flex-wrap items-center gap-3 cursor-pointer ${active || isNext ? "bg-red-50/80 border-l-4 border-l-[var(--accent)]" : ""} ${!pend ? "opacity-70" : ""} ${blinkId === p.id ? "blink-red" : ""}`}>
                     <span className="w-2.5 h-10 rounded-full shrink-0" style={{ background: p.color }} />
                     <div className="min-w-[150px] flex-1">
                       <p className="font-bold leading-tight [overflow-wrap:anywhere]">{p.title} {p.custom && <span className="text-[11px] bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full ml-1">ajouté</span>}{p.free && <span className="text-[11px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full ml-1">sans temps</span>}{statusBadge(p)}</p>
@@ -534,6 +557,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                     {!p.free && (pend || test) && <button onClick={(e) => { e.stopPropagation(); run("launch", { topId: p.id }); }} className="text-xs font-black px-3 py-2 rounded-full bg-[#111827] text-white whitespace-nowrap">▶ Lancer ce top</button>}
                     {p.custom && <button onClick={(e) => { e.stopPropagation(); run("deleteTop", { id: p.id }, "Top supprimé."); }} aria-label={`Supprimer ${p.title}`} className="p-2 rounded-full border border-[var(--line)] hover:bg-red-50"><Trash2 size={15} /></button>}
                   </div>
+                  </React.Fragment>
                 );
               })}
             </div>
@@ -544,19 +568,21 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             {drag !== null && <div className="absolute left-1/2 -translate-x-1/2 -top-12 px-5 py-2 rounded-full bg-[#111827] text-white font-black whitespace-nowrap shadow-lg">Heure du show : <span className="mono text-lg">{posClock(drag)}</span></div>}
             <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">glisse la barre pour avancer ou reculer · clique un top pour reprendre de là</span></h2><button onClick={() => setNoteEdit({ time: planHM(Number.isFinite(showPos) ? showPos : timed[0]?.offset ?? 0), title: "" })} className="ml-auto mr-2 px-3 py-1.5 rounded-full text-xs font-black bg-amber-400 text-black whitespace-nowrap">📌 + Note</button><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
             <div ref={tlRef} className="mt-2 flex rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
-              {timed.map((p, i) => (
-                <div key={p.id} className="shrink-0 basis-[92px] min-w-0" style={{ flexGrow: segEnd(i) - p.offset }}>
+              {segs.map((sg, i) => { const p = sg.t; return (
+                <div key={p.id + (sg.dead ? "-vide" : "")} className="shrink-0 basis-[92px] min-w-0" style={{ flexGrow: sg.to - sg.from }}>
                 {marks.length > 0 && <div className="relative h-[48px]">{flags(i, (m) => setNoteEdit({ id: m.id, time: planHM(m.offset), title: m.title }))}</div>}
-                <button onClick={() => pickTimeline(p)} title={p.title} className={`relative w-full h-16 overflow-hidden flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${fromId === p.id ? "ring-4 ring-inset ring-white" : !isPendingTop(p, st) && i !== headIdx ? "opacity-40" : ""}`} style={{ background: p.color }}>
+                {sg.dead ? (
+                  <div data-dead title={`Temps mort · ${fmtDur(sg.to - sg.from)}`} className={`dead-time relative w-full h-16 overflow-hidden flex flex-col items-center justify-center text-center px-1 text-[11px] font-bold leading-tight text-[var(--muted)] ${sg.to <= showPos ? "opacity-40" : ""}`}>
+                    <span>Temps mort</span><span className="mono">{fmtDur(sg.to - sg.from)}</span>
+                    {i === headIdx && st.started && playhead}
+                  </div>
+                ) : (
+                <button onClick={() => pickTimeline(p)} title={p.title} className={`relative w-full h-16 overflow-hidden flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${fromId === p.id ? "ring-4 ring-inset ring-white" : !isPendingTop(p, st) && segs[headIdx]?.t.id !== p.id ? "opacity-40" : ""}`} style={{ background: p.color }}>
                   <span className="[overflow-wrap:anywhere] leading-tight">{p.title.split("·")[0]}</span>
-                  {i === headIdx && st.started && <>
-                    <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-white/30 pointer-events-none" style={{ width: `${headFrac * 100}%` }} />
-                    <span data-playhead aria-hidden="true" className="absolute inset-y-0 w-[5px] -ml-[2px] bg-white pointer-events-none z-10" style={{ left: `clamp(2px, ${headFrac * 100}%, calc(100% - 3px))`, boxShadow: "0 0 0 2px #111827, 0 0 10px 3px rgba(255,255,255,.9)", transition: drag === null ? "left .25s linear" : "none" }} />
-                    {canDrag && <span data-handle title="Glisse pour avancer ou reculer le show" onPointerDown={startDrag} onClick={(e) => e.stopPropagation()} className="absolute inset-y-0 w-9 -ml-[18px] z-20 cursor-ew-resize grid place-items-center" style={{ left: `clamp(8px, ${headFrac * 100}%, calc(100% - 8px))`, touchAction: "none" }}><span className="w-5 h-7 rounded-md bg-white border-2 border-[#111827] text-[#111827] text-[10px] font-black grid place-items-center shadow">⇔</span></span>}
-                  </>}
-                </button>
+                  {i === headIdx && st.started && playhead}
+                </button>)}
                 </div>
-              ))}
+              ); })}
             </div>
           </div>
         </section>

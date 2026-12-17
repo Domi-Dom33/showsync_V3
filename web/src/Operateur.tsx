@@ -146,6 +146,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const realHM = (t: Top) => fmtPlan(t.base, tz);
   // Ce qui est en cours (pour tous les postes) et FIN OK (postes concernés, à partir d'1 min avant la fin prévue)
   const cur = st.go ? null : st.current;
+  const dead = !!cur?.deadAt && ne >= cur.deadAt; // temps mort : rien jusqu'au prochain top
   const elapsed = cur ? Math.max(0, Math.floor((ne - cur.at) / 1000)) : 0;
   const finLeft = cur ? Math.ceil((cur.endAt - ne) / 1000) : 0;
   const finGiven = !!cur?.fin[poste];
@@ -218,14 +219,14 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
       {cur && (
         <div data-elapsed className="rounded-2xl bg-white border border-[var(--line)] px-4 py-3 flex items-center gap-3">
           <div className="flex-1 min-w-0">
-            <p className="text-[11px] font-black tracking-widest uppercase text-[var(--muted)]">En cours</p>
-            <p className="font-extrabold leading-tight mt-0.5 [overflow-wrap:anywhere]">{cur.title}</p>
+            <p className="text-[11px] font-black tracking-widest uppercase text-[var(--muted)]">{dead ? "⏸ Temps mort" : "En cours"}</p>
+            <p className="font-extrabold leading-tight mt-0.5 [overflow-wrap:anywhere]">{dead ? `${cur.title} : terminé` : cur.title}</p>
             {st.chronoStart && ne >= st.chronoStart && <p className="text-xs text-[var(--muted)] mt-1">Show commencé depuis <span className="mono font-bold">{fmtHMSS(Math.floor((ne - st.chronoStart) / 1000))}</span></p>}
             {finGiven && <p className="text-xs font-black text-emerald-700 mt-1">🏁 FIN OK donné</p>}
           </div>
           <div className="text-right shrink-0">
             <p className="text-[11px] font-bold text-[var(--muted)]">depuis</p>
-            <p className="mono font-black tabular-nums leading-none text-emerald-700" style={{ fontSize: "clamp(26px,7.5vw,44px)" }}>{fmtHMSS(elapsed)}</p>
+            <p className={`mono font-black tabular-nums leading-none ${dead ? "text-amber-800" : "text-emerald-700"}`} style={{ fontSize: "clamp(26px,7.5vw,44px)" }}>{fmtHMSS(dead ? Math.floor((ne - cur.deadAt!) / 1000) : elapsed)}</p>
           </div>
         </div>
       )}

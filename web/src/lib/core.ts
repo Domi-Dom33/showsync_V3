@@ -20,7 +20,7 @@ export type ShowState = {
   missing: Record<string, string[]>; nextIndex: number | null; chronoStart: number | null;
   settings: { showReal: boolean; boucans: boolean; requireStandby: boolean; manualStart: boolean };
   seek: { at: number; pos: number } | null;
-  current: { topId: string; title: string; at: number; endAt: number; need: string[]; fin: Record<string, { at: number; by: string }> } | null;
+  current: { topId: string; title: string; at: number; endAt: number; deadAt: number | null; need: string[]; fin: Record<string, { at: number; by: string }> } | null;
   started: boolean; go: { topId: string; title: string; at: number } | null;
   lastSync: { at: number } | null; chefConnected: boolean;
   tops: Top[]; delays: Delay[];

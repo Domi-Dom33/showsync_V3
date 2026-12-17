@@ -60,3 +60,4 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **FIN OK** : à la fin prévue d'un top (bouton visible 1 min avant), chaque poste concerné confirme que c'est fini ; ça vaut standby pour la suite. Avec « Standby obligatoire », un FIN OK manquant retient le top suivant à T-10.
 - **Chrono « En cours depuis »** sur tous les postes, avec la durée depuis le début du show.
 - **Temps des tops à la seconde** : dans EDIT, heure HH:MM:SS et durée en minutes + secondes. En JSON, `"time": "20:25:30"` est accepté.
+- **Temps mort** : quand il n'y a rien entre la fin d'un top (heure + durée) et le début du suivant, un bloc hachuré l'indique sur la timeline et dans la liste ; les postes voient « Temps mort depuis… » une fois les FIN OK donnés.
