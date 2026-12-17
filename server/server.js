@@ -78,6 +78,8 @@ function cleanOps(arr, owner) {
   const ops = Array.isArray(arr) ? arr.filter((x) => POSTES.includes(x)) : [];
   return ops.length ? ops : opsForOwner(owner);
 }
+// Une note peut n'avoir aucun poste ; un top en a toujours au moins un
+const opsOf = (x, owner) => (x.mark && Array.isArray(x.operators) ? x.operators.filter((o) => POSTES.includes(o)) : cleanOps(x.operators, owner));
 function normTop(x, i, prefix, isPre) {
   const owner = String(x.owner || (isPre ? 'Régie' : 'Régie son')).slice(0, 80);
   return {
@@ -88,11 +90,11 @@ function normTop(x, i, prefix, isPre) {
     duration: Math.max(1, Math.round(+x.duration || (isPre ? 30 : 90))),
     color: /^#[0-9a-fA-F]{3,8}$/.test(x.color || '') ? x.color : (isPre ? '#111827' : '#7c3aed'),
     note: String(x.note || '').slice(0, 120),
-    operators: cleanOps(x.operators, owner),
+    operators: opsOf(x, owner),
     ...(Number.isInteger(x.section) && x.section >= 0 && x.section < 5 ? { section: x.section } : {}),
     ...(x.custom ? { custom: true } : {}),
     ...(isPre ? { check: isCheck(x), ...(isCheck(x) && x.noHour ? { noHour: true } : {}) } : {}),
-    // Note sur la timeline : simple repère pour le Chef, jamais un top (pas envoyée, pas lancée, pas de décompte)
+    // Note : un vrai top (décompte, GO aux postes cochés, aucun poste possible), affiché en étiquette sur la timeline, sans bloc ni durée
     ...(x.mark && !isPre ? { mark: true } : {}),
     // Top sans temps : donné à la main par le Chef, jamais de compte à rebours. noHour : même pas d'heure indicative.
     ...(x.free && !x.mark && !(isPre && isCheck(x)) ? { free: true, ...(x.noHour ? { noHour: true } : {}) } : {}),
@@ -142,12 +144,12 @@ function buildTops() {
   const start = db.rt.startMs;
   const list = [];
   (s.pre || []).filter((r) => !r.check).forEach((r) => list.push({ r, pre: true, sec: 0 }));
-  (s.prog || []).filter((r) => !r.mark).forEach((r, j) => list.push({ r, pre: false, sec: Math.min(1 + j, 4) }));
+  (s.prog || []).forEach((r, j) => list.push({ r, pre: false, sec: Math.min(1 + j, 4) }));
   const tops = list
     .map(({ r, pre, sec }, k) => ({
       id: r.id, title: r.title, owner: r.owner, note: r.note || '', color: r.color, duration: r.duration,
-      operators: cleanOps(r.operators, r.owner), section: Number.isInteger(r.section) ? r.section : sec,
-      pre, custom: !!r.custom, free: !!r.free, noHour: !!r.noHour, offset: r.offset, base: start + r.offset * 1000, k,
+      operators: opsOf(r, r.owner), section: Number.isInteger(r.section) ? r.section : sec,
+      pre, mark: !!r.mark, custom: !!r.custom, free: !!r.free, noHour: !!r.noHour, offset: r.offset, base: start + r.offset * 1000, k,
     }))
     .sort((a, b) => a.base - b.base || a.k - b.k);
   tops.forEach((t, i) => { t.index = i; t.target = t.base + (db.rt.shift[t.id] || 0); delete t.k; });
@@ -326,12 +328,13 @@ function stopTest() {
   db.rt.checks = checks;
 }
 
-/* Top en cours : le dernier parti avant le prochain. Ses postes donnent « FIN OK » à la fin prévue ; ça vaut standby. */
+/* Top en cours : le dernier parti avant le prochain (les notes ne comptent pas : le concert continue). Ses postes donnent « FIN OK » à la fin prévue ; ça vaut standby. */
 function currentTop(tops) {
   if (test || !started()) return null;
-  const list = tops.filter((t) => !t.free), n = list.findIndex(isPending);
+  const list = tops.filter((t) => !t.free && !t.mark), n = list.findIndex(isPending);
   return (n < 0 ? list[list.length - 1] : list[n - 1]) || null;
 }
+const nextBlock = (tops) => tops.find((t) => isPending(t) && !t.mark); // prochain top hors notes
 const finMissing = (cur) => (cur && db.rt.fired[cur.id] ? cur.operators.filter((op) => !(db.rt.fin[cur.id] || {})[op]) : []);
 
 function tick() {
@@ -373,7 +376,9 @@ function tick() {
     if (!rt.checked[nxt.id]) {
       rt.checked[nxt.id] = true;
       const noStandby = nxt.operators.filter((op) => !(rt.standby[nxt.id] || {})[op]);
-      const missing = [...new Set([...noStandby, ...finMissing(currentTop(tops))])];
+      // Une note posée pendant un top n'attend pas sa fin ; à partir de la fin prévue, si
+      const c = currentTop(tops), attendFin = c && (!nxt.mark || nxt.offset >= c.offset + c.duration);
+      const missing = [...new Set([...noStandby, ...(attendFin ? finMissing(c) : [])])];
       if (missing.length) rt.missing[nxt.id] = missing;
       if (missing.length && db.settings.requireStandby) {
         rt.mode = 'manuel';
@@ -415,7 +420,7 @@ setInterval(() => { const now = Date.now(); for (const [k, p] of presence) if (n
 function currentView(tops) {
   const c = currentTop(tops);
   if (!c) return null;
-  const nxt = nextTop(tops), end = c.target + c.duration * 1000;
+  const nxt = nextBlock(tops), end = c.target + c.duration * 1000;
   // Temps mort : un trou est prévu avant le top suivant, et le top en cours est fini (FIN OK de tous ses postes, ou fin prévue s'il a été sauté)
   const hole = nxt && nxt.offset - (c.offset + c.duration) >= 1;
   const fins = Object.values(db.rt.fin[c.id] || {}).map((x) => x.at);
@@ -467,7 +472,6 @@ function view(role, poste) {
     v.delays = db.rt.delays;
     v.checklist = (s.pre || []).filter((x) => x.check).map((x) => ({ id: x.id, title: x.title, note: x.note || '', noHour: !!x.noHour, at: db.rt.startMs + x.offset * 1000, done: db.rt.checks[x.id] || null }))
       .sort((a, b) => a.noHour - b.noHour || a.at - b.at);
-    v.marks = (s.prog || []).filter((x) => x.mark).map((x) => ({ id: x.id, title: x.title, note: x.note || '', offset: x.offset })).sort((a, b) => a.offset - b.offset);
     v.shows = db.shows.map((x) => ({ id: x.id, name: x.name, dateLabel: x.dateLabel, start: x.start }));
     v.showDef = s;
     v.clients = summary;
@@ -545,7 +549,7 @@ function editShow(d) {
   const placer = (first) => { let prev = first; return (p, dflt) => { prev = validTime(p.time) ? (p.check ? checkOffset : offsetFromHM)(p.time, start) : p.free || p.check || p.mark ? prev : dflt; return prev; }; };
   if (Array.isArray(d.prog)) {
     const place = placer(0);
-    s.prog = d.prog.map((p, i) => normTop({ ...p, offset: place(p, i * 90), noHour: !validTime(p.time), note: p.note ?? p.title, operators: p.operators && p.operators.length ? p.operators : opsForOwner(p.owner) }, i, 'edit', false)).sort((a, b) => a.offset - b.offset);
+    s.prog = d.prog.map((p, i) => normTop({ ...p, offset: place(p, i * 90), noHour: !validTime(p.time), note: p.note ?? p.title, operators: p.mark || (p.operators && p.operators.length) ? p.operators : opsForOwner(p.owner) }, i, 'edit', false)).sort((a, b) => a.offset - b.offset);
   }
   if (Array.isArray(d.pre)) {
     const place = placer(-900);
@@ -553,7 +557,7 @@ function editShow(d) {
   }
   if (d.zone && ZONES[d.zone]) db.zone = d.zone;
   // Un top passé « sans temps » redevient disponible et ne retient plus le show à T-10.
-  for (const t of [...(s.pre || []), ...(s.prog || [])]) if (t.free || t.check || t.mark) { delete db.rt.skipped[t.id]; if (db.rt.hold && db.rt.hold.topId === t.id) db.rt.hold = null; }
+  for (const t of [...(s.pre || []), ...(s.prog || [])]) if (t.free || t.check) { delete db.rt.skipped[t.id]; if (db.rt.hold && db.rt.hold.topId === t.id) db.rt.hold = null; }
   anchorShow();
 }
 
@@ -685,7 +689,8 @@ function act(action, a, from) {
       if (!title || !validTime(a.time)) return { ok: false, msg: 'Heure et texte obligatoires' };
       const s = cur(), offset = offsetFromHM(a.time, s.start), m = a.id && s.prog.find((p) => p.mark && p.id === a.id);
       if (a.id && !m) return { ok: false, msg: 'Note introuvable' };
-      if (m) { m.title = title; m.offset = offset; } else s.prog.push(normTop({ title, owner: 'Chef', mark: true, offset }, s.prog.length, 'note', false));
+      const operators = Array.isArray(a.operators) ? a.operators.filter((o) => POSTES.includes(o)) : m ? m.operators : [];
+      if (m) { m.title = title; m.offset = offset; m.operators = operators; } else s.prog.push(normTop({ title, owner: 'Chef', mark: true, offset, operators }, s.prog.length, 'note', false));
       s.prog.sort((x, y) => x.offset - y.offset);
       break;
     }
@@ -698,9 +703,12 @@ function act(action, a, from) {
       if (!c || c.id !== a.topId || !rt.fired[c.id] || !c.operators.includes(a.poste)) return { ok: false, msg: 'Ce top n’est plus en cours' };
       const by = action === 'finForce' ? 'chef' : a.poste;
       rt.fin[c.id] = { ...(rt.fin[c.id] || {}), [a.poste]: { at: now, by } };
-      const n = nextTop(tops); // FIN OK = prêt pour la suite
-      if (n && n.operators.includes(a.poste) && !(rt.standby[n.id] || {})[a.poste]) rt.standby[n.id] = { ...(rt.standby[n.id] || {}), [a.poste]: { at: now, by } };
-      if (n && rt.missing[n.id]) rt.missing[n.id] = rt.missing[n.id].filter((p) => p !== a.poste);
+      const suite = nextBlock(tops); // FIN OK = prêt pour la suite : les notes jusqu'au prochain top, et ce top
+      for (const n of tops) {
+        if (!isPending(n) || (suite && n.index > suite.index)) continue;
+        if (n.operators.includes(a.poste) && !(rt.standby[n.id] || {})[a.poste]) rt.standby[n.id] = { ...(rt.standby[n.id] || {}), [a.poste]: { at: now, by } };
+        if (rt.missing[n.id]) rt.missing[n.id] = rt.missing[n.id].filter((p) => p !== a.poste);
+      }
       break;
     }
     case 'standby': {

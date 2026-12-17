@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, Square, Clock3, Radio, Plus, Trash2, Maximize, Volume2, AlertTriangle, Download, Upload, RotateCcw } from "lucide-react";
 import {
-  useShowSync, ShowState, Top, Mark, POSTES, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
+  useShowSync, ShowState, Top, POSTES, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
   fmtCountdown, fmtHMSS, fmtChrono, fmtHM, fmtPlan, fmtDur, fmtClock, cellStyle, QUALITY_UI, posteQuality,
 } from "./lib/core";
 
@@ -104,9 +104,9 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const prog = tops.filter((t) => !t.pre);
   const pre = tops.filter((t) => t.pre);
   const visible = (t: Top) => !st.fired[t.id] && !st.skipped[t.id]; // les tops passés quittent la liste
-  const timed = prog.filter((t) => !t.free); // conduite minutée (timeline, durée)
+  const timed = prog.filter((t) => !t.free && !t.mark); // conduite minutée (timeline, durée)
   // Barre de lecture de la timeline : avance dans le bloc du top en cours, jusqu'au prochain top
-  const nextPos = nextTop ? timed.findIndex((t) => t.id === nextTop.id) : timed.length; // -1 : le prochain est encore « avant le show »
+  const seq = tops.filter((t) => !t.free); // tout ce qui part à l'heure, notes comprises
   // Glisser la barre : `drag` = position visée dans la conduite (secondes), rien n'est envoyé avant de lâcher
   const [drag, setDrag] = useState<number | null>(null);
   const dragEnd = useRef(0);
@@ -119,9 +119,9 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
     return [{ t, from: t.offset, to: end, dead: false }, ...(next && next.offset - end >= 1 ? [{ t, from: end, to: next.offset, dead: true }] : [])];
   });
   const segAt = (p: number) => { const i = segs.findIndex((x) => p < x.to); return i < 0 ? Math.max(0, segs.length - 1) : i; };
-  const snap = (p: number) => { // jamais à moins de 10 s du top suivant
-    const i = timed.findIndex((_, k) => p < segEnd(k));
-    return i < 0 || !timed[i + 1] ? p : Math.max(timed[i].offset, Math.min(p, timed[i + 1].offset - 10));
+  const snap = (p: number) => { // jamais à moins de 10 s du top (ou de la note) qui suit
+    const n = seq.findIndex((t) => t.offset > p);
+    return n < 0 ? p : Math.max(seq[n - 1]?.offset ?? p, Math.min(p, seq[n].offset - 10));
   };
   const posAt = (x: number) => {
     const box = [...(tlRef.current?.children || [])].map((el) => el.getBoundingClientRect());
@@ -139,43 +139,63 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
     const up = async () => { stop(); if (pos !== null) await run("seek", { pos }); setDrag(null); };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", cancel);
   };
-  const dragSeg = drag === null ? -1 : Math.max(0, timed.findIndex((_, k) => drag < segEnd(k)) < 0 ? timed.length - 1 : timed.findIndex((_, k) => drag < segEnd(k)));
-  const dragNext = drag === null ? undefined : timed[dragSeg + 1];
+  const dragNext = drag === null ? undefined : seq.find((t) => t.offset > drag);
   const posClock = (p: number) => fmtClock(st.show.startMs + p * 1000, tz);
   // Position du show dans la conduite (secondes), puis bloc et avancée dans ce bloc
   const showPos = (() => {
     if (drag !== null) return drag;
-    const c = timed[Math.max(0, nextPos - 1)];
-    if (!c || !st.started) return -Infinity;
-    if (nextPos < 1) return c.offset;
-    if (!nextTop) return c.offset + Math.min(c.duration, Math.max(0, (ne - c.target) / 1000));
-    return Math.min(nextTop.offset, Math.max(c.offset, nextTop.offset - (effTarget(nextTop, st, now) - ne) / 1000));
+    const first = timed[0]; if (!first || !st.started) return -Infinity;
+    const n = nextTop ? seq.findIndex((t) => t.id === nextTop.id) : seq.length, c = seq[n - 1];
+    if (!c || (nextTop && nextTop.pre)) return first.offset;
+    const p = nextTop ? Math.min(nextTop.offset, nextTop.offset - (effTarget(nextTop, st, now) - ne) / 1000) : c.offset + (ne - c.target) / 1000;
+    return Math.max(first.offset, c.offset, Math.min(p, Math.max(c.offset, segs[segs.length - 1].to)));
   })();
   // Juste à la limite (top retenu ou prêt à partir), on reste au bout du bloc en cours
-  const headIdx = !Number.isFinite(showPos) ? 0 : nextTop && drag === null && nextPos >= 1 && showPos >= nextTop.offset ? Math.max(0, segs.findIndex((x) => x.t.id === nextTop.id) - 1) : segAt(showPos);
+  const headIdx = !Number.isFinite(showPos) ? 0 : segAt(nextTop && drag === null && showPos >= nextTop.offset ? nextTop.offset - 0.001 : showPos);
   const headFrac = segs[headIdx] && Number.isFinite(showPos) ? Math.min(1, Math.max(0, (showPos - segs[headIdx].from) / Math.max(1, segs[headIdx].to - segs[headIdx].from))) : 0;
   useEffect(() => {
     const box = mobTl.current, el = box?.children[headIdx] as HTMLElement | undefined;
     if (box && el) box.scrollTo({ left: el.offsetLeft - box.offsetLeft - 24, behavior: "smooth" });
   }, [headIdx, compact, st.started]);
   const infoTop = byId(infoId);
-  // Notes (repères) : posées dans le bloc où elles tombent, sur deux lignes en alternance pour ne pas se chevaucher
-  const marks = st.marks || [];
-  const [noteEdit, setNoteEdit] = useState<{ id?: string; time: string; title: string } | null>(null);
+  // Notes : étiquettes au-dessus et en dessous des blocs. Chacune prend la première ligne où elle ne touche pas les autres.
+  const marks = prog.filter((t) => t.mark);
+  type NoteForm = { id?: string; time: string; title: string; operators: string[] };
+  const [noteEdit, setNoteEdit] = useState<NoteForm | null>(null);
   const planHM = (offset: number) => fmtPlan(st.show.startMs + offset * 1000, tz);
-  const flags = (i: number, onTap: (m: Mark) => void) => marks.map((m, k) => {
-    const { from, to } = segs[i];
-    if (!((m.offset >= from || i === 0) && (m.offset < to || i === segs.length - 1))) return null;
-    const f = Math.min(1, Math.max(0, (m.offset - from) / Math.max(1, to - from)));
-    const right = i === segs.length - 1 && f > 0.4;
-    return (
-      <React.Fragment key={m.id}>
-        <span aria-hidden="true" className={`absolute bottom-0 w-0.5 bg-amber-400 z-10 ${m.offset <= showPos ? "opacity-40" : ""}`} style={{ left: `clamp(0px, ${f * 100}%, calc(100% - 2px))`, top: k % 2 ? 24 : 2 }} />
-        <button data-note onClick={() => onTap(m)} title={`${planHM(m.offset)} · ${m.title}`} className={`absolute z-20 max-w-[190px] h-[20px] px-1.5 rounded text-[11px] font-bold leading-none whitespace-nowrap overflow-hidden text-ellipsis bg-amber-400 text-black ${m.offset <= showPos ? "opacity-40" : ""}`} style={{ top: k % 2 ? 24 : 2, ...(right ? { right: `${(1 - f) * 100}%` } : { left: `${f * 100}%` }) }}>📌 <span className="mono">{planHM(m.offset)}</span> {m.title}</button>
-      </React.Fragment>
-    );
-  });
-  const infoMark = marks.find((m) => m.id === infoId);
+  const LANES = ["haut", "bas", "haut", "bas", "haut", "bas"] as const; // lignes 0,2,4 au-dessus ; 1,3,5 en dessous
+  const segOfMark = (o: number) => { const i = segs.findIndex((x) => o < x.to); return i < 0 ? segs.length - 1 : i; };
+  const placed = (() => {
+    const cells = [...((compact ? mobTl : tlRef).current?.children || [])] as HTMLElement[];
+    const x0 = cells[0]?.offsetLeft ?? 0, last = cells[cells.length - 1], total = last ? last.offsetLeft + last.offsetWidth - x0 : 0;
+    const busy: [number, number][][] = LANES.map(() => []);
+    return marks.map((m, k) => {
+      const i = segOfMark(m.offset), sg = segs[i]; if (!sg) return null;
+      const f = Math.min(1, Math.max(0, (m.offset - sg.from) / Math.max(1, sg.to - sg.from)));
+      const label = `${planHM(m.offset)} ${m.title}`, w = Math.min(230, 40 + label.length * 6.6);
+      if (!cells[i] || cells.length !== segs.length) return { m, i, f, w, lane: k % 4, back: 0 };
+      const x = cells[i].offsetLeft - x0 + f * cells[i].offsetWidth, back = Math.max(0, x + w - total), a = x - back;
+      let lane = busy.findIndex((l) => l.every(([p, q]) => a >= q + 4 || a + w + 4 <= p)); if (lane < 0) lane = k % LANES.length;
+      busy[lane].push([a, a + w]);
+      return { m, i, f, w, lane, back };
+    }).filter((x): x is NonNullable<typeof x> => !!x);
+  })();
+  const rows = (side: "haut" | "bas") => Math.max(0, ...placed.filter((q) => LANES[q.lane] === side).map((q) => Math.floor(q.lane / 2) + 1));
+  const ROW = 24;
+  const openNote = (m: Top) => setNoteEdit({ id: m.id, time: planHM(m.offset), title: m.title, operators: m.operators });
+  const flags = (i: number, side: "haut" | "bas", onTap: (m: Top) => void) => rows(side) > 0 && (
+    <div className="relative" style={{ height: rows(side) * ROW }}>
+      {placed.filter((q) => q.i === i && LANES[q.lane] === side).map(({ m, f, w, lane, back }) => {
+        const d0 = Math.floor(lane / 2) * ROW, edge = side === "haut" ? "bottom" : "top", gone = !isPendingTop(m, st);
+        return (
+          <React.Fragment key={m.id}>
+            <span aria-hidden="true" className={`absolute w-0.5 bg-amber-400 z-10 ${gone ? "opacity-40" : ""}`} style={{ left: `clamp(0px, ${f * 100}%, calc(100% - 2px))`, [edge]: 0, height: d0 + 12 }} />
+            <button data-note={side} onClick={() => onTap(m)} title={`${planHM(m.offset)} · ${m.title}`} className={`absolute z-20 h-[20px] px-1.5 rounded text-[11px] font-bold leading-none whitespace-nowrap overflow-hidden text-ellipsis text-left text-black ${nextTop?.id === m.id ? "bg-white ring-2 ring-amber-400 mode-on" : gone ? "bg-amber-700" : "bg-amber-400"}`} style={{ left: `calc(${f * 100}% - ${back}px)`, width: w, [edge]: d0 + 2 }}>📌 <span className="mono">{planHM(m.offset)}</span> {m.title}</button>
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
   const canDrag = st.started && !st.go && !test;
   const playhead = (<>
                     <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-white/30 pointer-events-none" style={{ width: `${headFrac * 100}%` }} />
@@ -374,7 +394,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             <div ref={mobTl} data-mobtl className="mt-2 flex rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
               {segs.map((sg, i) => { const t = sg.t; return (
                 <div key={t.id + (sg.dead ? "-vide" : "")} className="shrink-0 basis-[112px] min-w-0" style={{ flexGrow: sg.to - sg.from }}>
-                {marks.length > 0 && <div className="relative h-[48px]">{flags(i, (m) => setInfoId(m.id))}</div>}
+                {flags(i, "haut", (m) => setInfoId(m.id))}
                 {sg.dead ? (
                   <div data-dead title={`Temps mort · ${fmtDur(sg.to - sg.from)}`} className={`dead-time relative w-full h-24 overflow-hidden flex flex-col items-center justify-center text-center px-1 text-[11px] font-bold leading-tight text-[var(--muted)] ${sg.to <= showPos ? "opacity-40" : ""}`}>
                     <span>Temps mort</span><span className="mono">{fmtDur(sg.to - sg.from)}</span>
@@ -386,6 +406,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                   <span className="w-full text-center text-xs font-bold leading-tight mt-0.5 line-clamp-3 break-words">{t.title}</span>
                   {i === headIdx && st.started && playhead}
                 </button>)}
+                {flags(i, "bas", (m) => setInfoId(m.id))}
                 </div>
               ); })}
             </div>
@@ -398,18 +419,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
       <footer className="shrink-0 bg-white border-t border-[var(--line)] px-3 pt-3" style={{ paddingBottom: "calc(.75rem + env(safe-area-inset-bottom,0px))" }}>
         <div className="mx-auto w-full max-w-[820px] big-go">{mainButton}</div>
       </footer>
-      {infoMark && (
-        <div onClick={() => setInfoId(null)} className="fixed inset-0 z-50 bg-black/70 grid place-items-center p-3">
-          <div role="dialog" aria-label={infoMark.title} onClick={(e) => e.stopPropagation()} className="w-full max-w-[520px] rounded-2xl bg-white border border-[var(--line)] p-5">
-            <p className="text-sm font-black text-amber-800">📌 NOTE · pas un top</p>
-            <h2 className="mt-2 text-2xl font-black leading-tight [overflow-wrap:anywhere]">{infoMark.title}</h2>
-            <p className="mt-3 text-base font-bold">Heure prévue : <span className="mono">{planHM(infoMark.offset)}</span></p>
-            {st.started && infoMark.offset > showPos && <p className="mt-1 text-base font-bold">Dans : <span className="mono text-xl">{fmtHMSS(Math.ceil(infoMark.offset - showPos))}</span></p>}
-            {infoMark.note && <p className="mt-2 text-base [overflow-wrap:anywhere]">{infoMark.note}</p>}
-            <button onClick={() => setInfoId(null)} className="mt-4 w-full py-4 rounded-2xl text-lg font-black mode-on bg-[#111827] text-white">Fermer</button>
-          </div>
-        </div>
-      )}
       {infoTop && <TopInfo t={infoTop} st={st} isNext={nextTop?.id === infoTop.id} remaining={held && nextTop?.id === infoTop.id ? "T-10" : fmtCountdown(d(infoTop))} plan={realHM(infoTop)} live={liveHM(infoTop)} close={() => setInfoId(null)} />}
     </div>
   );
@@ -491,7 +500,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
 
       <main className="mx-auto w-full px-3 sm:px-5 py-4 sm:py-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] items-start">
         {/* ================= GAUCHE — PUPITRE DE CONTRÔLE ================= */}
-        <section className={`min-w-0 space-y-4 ${marks.length ? "pb-52" : "pb-36"}`}>
+        <section className="min-w-0 space-y-4" style={{ paddingBottom: 144 + (rows("haut") + rows("bas")) * ROW }}>
           {freeCard}
 
           {pendingDelays.length > 0 && (
@@ -531,21 +540,23 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           <div className="bg-white rounded-2xl border border-[var(--line)] shadow-sm overflow-hidden">
             <div className="p-4 sm:p-5 pb-3 flex flex-wrap justify-between gap-2 items-center">
               <div><h2 className="text-lg sm:text-xl font-extrabold">Programme du show</h2><p className="text-xs text-[var(--muted)] mt-0.5">Heure prévue en gris, heure {st.settings.showReal ? "réelle (avec décalages)" : "test"} en couleur. Les tops passés disparaissent de la liste.</p></div>
-              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--line)]">{timed.length} tops{prog.length > timed.length ? ` + ${prog.length - timed.length} sans temps` : ""} · {Math.round(totalDur / 60)} min</span>
+              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--line)]">{timed.length} tops{marks.length ? ` + ${marks.length} note${marks.length > 1 ? "s" : ""}` : ""}{prog.some((t) => t.free) ? ` + ${prog.filter((t) => t.free).length} sans temps` : ""} · {Math.round(totalDur / 60)} min</span>
             </div>
             <div className="divide-y divide-[var(--line)]">
               {prog.filter(visible).length === 0 && <p className="px-5 py-6 text-sm text-[var(--muted)]">Tous les tops sont passés. Reset pour revenir au début.</p>}
               {prog.filter(visible).map((p) => {
-                const k = timed.findIndex((x) => x.id === p.id), hole = k > 0 ? p.offset - (timed[k - 1].offset + timed[k - 1].duration) : 0;
+                // Temps mort affiché à l'heure où il commence, avant la première ligne qui tombe dedans ou après
+                const shown = prog.filter(visible).filter((x) => !x.free), at = shown.indexOf(p);
+                const hole = p.free ? undefined : segs.find((x) => x.dead && x.from <= p.offset && p.offset <= x.to && (at <= 0 || shown[at - 1].offset < x.from));
                 const diff = d(p); const active = selectedId === p.id; const isNext = nextTop?.id === p.id; const pend = isPendingTop(p, st);
                 return (
                   <React.Fragment key={p.id}>
-                  {hole >= 1 && <div data-hole className="dead-time px-4 sm:px-5 py-2 flex items-center gap-2 text-xs font-bold text-[var(--muted)]"><span className="mono">{planHM(p.offset - hole)} → {planHM(p.offset)}</span> Temps mort · {fmtDur(hole)}</div>}
+                  {hole && <div data-hole className="dead-time px-4 sm:px-5 py-2 flex items-center gap-2 text-xs font-bold text-[var(--muted)]"><span className="mono">{planHM(hole.from)} → {planHM(hole.to)}</span> Temps mort · {fmtDur(hole.to - hole.from)}</div>}
                   <div onClick={() => setSelectedId(p.id)} className={`px-4 sm:px-5 py-3.5 flex flex-wrap items-center gap-3 cursor-pointer ${active || isNext ? "bg-red-50/80 border-l-4 border-l-[var(--accent)]" : ""} ${!pend ? "opacity-70" : ""} ${blinkId === p.id ? "blink-red" : ""}`}>
                     <span className="w-2.5 h-10 rounded-full shrink-0" style={{ background: p.color }} />
                     <div className="min-w-[150px] flex-1">
-                      <p className="font-bold leading-tight [overflow-wrap:anywhere]">{p.title} {p.custom && <span className="text-[11px] bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full ml-1">ajouté</span>}{p.free && <span className="text-[11px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full ml-1">sans temps</span>}{statusBadge(p)}</p>
-                      <p className="text-xs text-[var(--muted)]">{p.owner}{p.note ? ` · ${p.note}` : ""} · {p.operators.join(", ")}{p.free ? "" : ` · ${fmtDur(p.duration)}`}</p>
+                      <p className="font-bold leading-tight [overflow-wrap:anywhere]">{p.title} {p.custom && <span className="text-[11px] bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full ml-1">ajouté</span>}{p.mark && <span className="text-[11px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full ml-1">📌 note</span>}{p.free && <span className="text-[11px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full ml-1">sans temps</span>}{statusBadge(p)}</p>
+                      <p className="text-xs text-[var(--muted)]">{p.owner}{p.note ? ` · ${p.note}` : ""} · {p.operators.join(", ") || "aucun poste"}{p.free || p.mark ? "" : ` · ${fmtDur(p.duration)}`}</p>
                       <div className="mt-1">{delayBadge(p.id)}</div>
                     </div>
                     {p.free ? (!p.noHour && <span className="text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)]">vers <span className="mono">{realHM(p)}</span></span>) : <div className="flex items-center gap-2 sm:gap-3">
@@ -566,11 +577,11 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           {/* TIMELINE — fixée en bas de l'écran quoi qu'il arrive, la liste des tops défile derrière */}
           <div data-timeline className="fixed bottom-2 left-3 right-3 sm:left-5 sm:right-5 lg:right-[416px] z-30 bg-white rounded-2xl border border-[var(--line)] shadow-[0_-6px_24px_rgba(17,24,39,.18)] p-3 sm:p-4">
             {drag !== null && <div className="absolute left-1/2 -translate-x-1/2 -top-12 px-5 py-2 rounded-full bg-[#111827] text-white font-black whitespace-nowrap shadow-lg">Heure du show : <span className="mono text-lg">{posClock(drag)}</span></div>}
-            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">glisse la barre pour avancer ou reculer · clique un top pour reprendre de là</span></h2><button onClick={() => setNoteEdit({ time: planHM(Number.isFinite(showPos) ? showPos : timed[0]?.offset ?? 0), title: "" })} className="ml-auto mr-2 px-3 py-1.5 rounded-full text-xs font-black bg-amber-400 text-black whitespace-nowrap">📌 + Note</button><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
+            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">glisse la barre pour avancer ou reculer · clique un top pour reprendre de là</span></h2><button onClick={() => setNoteEdit({ time: planHM(Number.isFinite(showPos) ? showPos : timed[0]?.offset ?? 0), title: "", operators: [] })} className="ml-auto mr-2 px-3 py-1.5 rounded-full text-xs font-black bg-amber-400 text-black whitespace-nowrap">📌 + Note</button><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
             <div ref={tlRef} className="mt-2 flex rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
               {segs.map((sg, i) => { const p = sg.t; return (
                 <div key={p.id + (sg.dead ? "-vide" : "")} className="shrink-0 basis-[92px] min-w-0" style={{ flexGrow: sg.to - sg.from }}>
-                {marks.length > 0 && <div className="relative h-[48px]">{flags(i, (m) => setNoteEdit({ id: m.id, time: planHM(m.offset), title: m.title }))}</div>}
+                {flags(i, "haut", openNote)}
                 {sg.dead ? (
                   <div data-dead title={`Temps mort · ${fmtDur(sg.to - sg.from)}`} className={`dead-time relative w-full h-16 overflow-hidden flex flex-col items-center justify-center text-center px-1 text-[11px] font-bold leading-tight text-[var(--muted)] ${sg.to <= showPos ? "opacity-40" : ""}`}>
                     <span>Temps mort</span><span className="mono">{fmtDur(sg.to - sg.from)}</span>
@@ -581,6 +592,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                   <span className="[overflow-wrap:anywhere] leading-tight">{p.title.split("·")[0]}</span>
                   {i === headIdx && st.started && playhead}
                 </button>)}
+                {flags(i, "bas", openNote)}
                 </div>
               ); })}
             </div>
@@ -617,13 +629,14 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
 }
 
 /* ----------------------- Note sur la timeline : ajouter / modifier / supprimer ----------------------- */
-function NoteModal({ init, run, close }: { init: { id?: string; time: string; title: string }; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
+function NoteModal({ init, run, close }: { init: { id?: string; time: string; title: string; operators: string[] }; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
   const [time, setTime] = useState(init.time);
   const [title, setTitle] = useState(init.title);
+  const [ops, setOps] = useState<string[]>(init.operators);
   const [err, setErr] = useState<string | null>(null);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const r = await run("saveMark", { id: init.id, time, title }, init.id ? "Note modifiée." : "Note ajoutée sur la timeline.");
+    const r = await run("saveMark", { id: init.id, time, title, operators: ops }, init.id ? "Note modifiée." : "Note ajoutée sur la timeline.");
     if (r.ok) close(); else setErr(r.msg || "Non enregistré");
   };
   const del = async () => { const r = await run("deleteMark", { id: init.id }, "Note supprimée."); if (r.ok) close(); };
@@ -631,11 +644,13 @@ function NoteModal({ init, run, close }: { init: { id?: string; time: string; ti
     <div onClick={close} className="fixed inset-0 z-50 bg-black/60 grid place-items-center p-4">
       <form onSubmit={save} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Note" className="w-full max-w-[460px] rounded-2xl bg-white border border-[var(--line)] shadow-xl p-5">
         <h2 className="text-lg font-extrabold">📌 {init.id ? "Modifier la note" : "Nouvelle note"}</h2>
-        <p className="text-xs text-[var(--muted)] mt-1">Un repère pour toi sur la timeline : pas un top, rien n'est envoyé aux postes.</p>
+        <p className="text-xs text-[var(--muted)] mt-1">Un top comme les autres (décompte, GO), affiché en étiquette sur la timeline, sans bloc. Sans poste coché, il reste juste pour toi.</p>
         <div className="mt-4 flex gap-2">
           <label className="w-[160px] shrink-0"><span className="text-xs text-[var(--muted)]">Heure prévue</span><input type="time" step={1} required value={time} onChange={(e) => setTime(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
           <label className="flex-1 min-w-0"><span className="text-xs text-[var(--muted)]">Texte</span><input autoFocus required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex. Fin du concert" className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
         </div>
+        <p className="mt-3 text-xs text-[var(--muted)]">Postes qui reçoivent le GO</p>
+        <div className="mt-1 flex flex-wrap gap-1.5">{POSTES.map((op) => { const on = ops.includes(op); return <button key={op} type="button" onClick={() => setOps(on ? ops.filter((x) => x !== op) : [...ops, op])} className={`px-3 py-1.5 rounded-full text-sm font-bold border ${on ? "mode-on bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}</div>
         {err && <p className="mt-2 text-sm font-bold text-red-600">{err}</p>}
         <div className="mt-4 flex flex-wrap gap-2 justify-end">
           {init.id && <button type="button" onClick={del} className="mr-auto px-4 py-2.5 rounded-full text-sm font-bold border border-[var(--line)] bg-white">Supprimer</button>}
@@ -667,10 +682,10 @@ function TopInfo({ t, st, isNext, remaining, plan, live, close }: { t: Top; st: 
               {live !== plan && line("Heure réelle", <span className="mono">{live}</span>)}
               {line("Dans", <span className="mono text-xl">{remaining}</span>)}
             </>}
-            {line("Durée", dur)}
+            {!t.mark && line("Durée", dur)}
             {line("Responsable", t.owner || "—")}
             {t.note && line("Note", t.note)}
-            {line("Postes", <span className="flex flex-wrap gap-1.5">{t.operators.map((op) => <span key={op} className={`text-sm px-2.5 py-1 rounded-full ${st.standby[t.id]?.[op] ? "bg-emerald-100 text-emerald-700" : "bg-[var(--surface-2)]"}`}>{st.standby[t.id]?.[op] ? "🟢 " : ""}{op}</span>)}</span>)}
+            {line("Postes", t.operators.length === 0 ? "Aucun" : <span className="flex flex-wrap gap-1.5">{t.operators.map((op) => <span key={op} className={`text-sm px-2.5 py-1 rounded-full ${st.standby[t.id]?.[op] ? "bg-emerald-100 text-emerald-700" : "bg-[var(--surface-2)]"}`}>{st.standby[t.id]?.[op] ? "🟢 " : ""}{op}</span>)}</span>)}
           </dl>
           <button onClick={close} className="mt-4 w-full py-4 rounded-2xl text-lg font-black mode-on bg-[#111827] text-white">Fermer</button>
         </div>
@@ -768,11 +783,11 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
         </div>
       </div>
       <div className="sm:col-span-4 flex flex-wrap items-center gap-1.5">
-        {!p.check && !p.mark && <span className="text-[11px] text-[var(--muted)] mr-1">Postes :</span>}
-        {!p.check && !p.mark && POSTES.map((op) => { const on = p.operators.includes(op); return <button key={op} type="button" onClick={() => onUpd(p.id, { operators: on ? p.operators.filter((x) => x !== op) : [...p.operators, op] })} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? "mode-on bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}
+        {!p.check && <span className="text-[11px] text-[var(--muted)] mr-1">Postes :</span>}
+        {!p.check && POSTES.map((op) => { const on = p.operators.includes(op); return <button key={op} type="button" onClick={() => onUpd(p.id, { operators: on ? p.operators.filter((x) => x !== op) : [...p.operators, op] })} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? "mode-on bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}
         {onDel && <button type="button" onClick={onDel} className="ml-auto px-3 py-1.5 rounded-full text-xs font-bold bg-white border border-[var(--line)] hover:bg-red-50">Supprimer</button>}
         {p.check !== undefined && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.check} onChange={(e) => onUpd(p.id, { check: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Note du Chef <span className="font-normal text-[var(--muted)]">reste ici dans EDIT, pas dans le show ni sur les postes</span></label>}
-        {p.mark !== undefined && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.mark} onChange={(e) => onUpd(p.id, { mark: e.target.checked, ...(!p.time ? { time: start } : {}) })} /> 📌 Note sur la timeline <span className="font-normal text-[var(--muted)]">un repère, pas un top : rien n'est envoyé aux postes</span></label>}
+        {p.mark !== undefined && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.mark} onChange={(e) => onUpd(p.id, { mark: e.target.checked, ...(!p.time ? { time: start } : {}) })} /> 📌 Note sur la timeline <span className="font-normal text-[var(--muted)]">un top normal, mais en étiquette sur la timeline (pas de bloc)</span></label>}
         {!p.check && !p.mark && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.free} onChange={(e) => onUpd(p.id, { free: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Sans temps <span className="font-normal text-[var(--muted)]">pas de compte à rebours, donné à la main</span></label>}
         <span className="text-[11px] text-[var(--muted)] w-full">Top {idx + 1}</span>
       </div>

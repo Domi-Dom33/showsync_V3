@@ -56,7 +56,7 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **Téléphone / iPad, page Chef** : télécommande. Décompte du prochain top fixe en haut, GO SHOW / GO TOP fixe en bas, timeline (toucher un top ouvre son détail, sans rien changer au show) et les autres boutons au milieu. Aucun réglage : ils se font sur ordinateur.
 - **Toujours en sombre** (show de nuit), sur toutes les pages et tous les postes : pas de mode clair.
 - **Plein écran des postes** : bouton « ⛶ Plein écran » ; sur iPhone, il explique l'ajout à l'écran d'accueil.
-- **Notes sur la timeline** (📌) : repères du Chef, pas des tops. « 📌 + Note », ou case « Note sur la timeline » d'un top dans EDIT. En JSON : `"mark": true`.
+- **Notes** (📌) : de vrais tops (liste, décompte, GO aux postes cochés, ou aucun poste), affichés en étiquettes au-dessus ou en dessous de la timeline, sans bloc ni durée. « 📌 + Note », ou case « Note sur la timeline » dans EDIT. En JSON : `"mark": true`.
 - **FIN OK** : à la fin prévue d'un top (bouton visible 1 min avant), chaque poste concerné confirme que c'est fini ; ça vaut standby pour la suite. Avec « Standby obligatoire », un FIN OK manquant retient le top suivant à T-10.
 - **Chrono « En cours depuis »** sur tous les postes, avec la durée depuis le début du show.
 - **Temps des tops à la seconde** : dans EDIT, heure HH:MM:SS et durée en minutes + secondes. En JSON, `"time": "20:25:30"` est accepté.
