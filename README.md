@@ -36,6 +36,7 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 ## Règles de fonctionnement
 - **Bouton unique** « ▶ LANCER LE TOP SUIVANT » : lance les tops un par un, dans l'ordre.
 - **Lancer ce top** (sur un top précis) : le top part maintenant, ceux d'avant sont marqués passés, les suivants sont décalés du retard.
+- **Check-list avant le show** : lignes à cocher par le Chef (heure facultative), jamais envoyées aux postes. Les lignes « avant le show » dont le titre commence par « Check » y vont d'office ; réglable ligne par ligne dans EDIT. Reset décoche tout.
 - **Top sans temps** (case « Sans temps » dans Ajouter un top ou EDIT) : aucun compte à rebours, ne part jamais seul. Le Chef clique « 📣 DONNER LE TOP » ;
   le chrono, le mode AUTO/MANUEL et les autres tops ne bougent pas. L'heure est facultative et seulement indicative (« vers 20:25 »). En JSON : `"free": true`.
 - **AUTO** : les tops partent seuls à leur heure. **MANUEL** (✋ CHEF PREND LA MAIN) : à T-10 le chrono s'arrête et attend le Chef ;
@@ -48,4 +49,4 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - Couleurs : jaune = test, orange = à 1 min, rouge = à 10 s. Alertes à 3 min et 1 min. Page Opérateur : clignotement orange de T-60 à T-10, rouge de T-10 au GO ; le GO se valide tout seul (AUTO ou Chef).
 - **Page Opérateur** : deux boutons, STANDBY et DEMANDER DU TEMPS. Côté Chef, la ligne du poste clignote : vert 10 s pour un standby, orange jusqu'à la réponse pour une demande de temps.
 - **UTC** : Paris / Martinique / Martinique -1h / Martinique +1h — l'heure de début est lue dans ce fuseau.
-- **SYNC** : re-synchronise immédiatement tous les téléphones sur l'heure serveur. Voyants : vert = bien synchro, orange = décalage, rouge = déconnecté.
+- **Synchronisation Serveur** (un clic, sans menu) : re-synchronise immédiatement tous les téléphones sur l'heure serveur. Voyants : vert = bien synchro, orange = décalage, rouge = déconnecté.

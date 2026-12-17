@@ -22,6 +22,7 @@ export type ShowState = {
   tops: Top[]; delays: Delay[];
   // Chef uniquement
   shows?: { id: string; name: string; dateLabel: string; start: string }[];
+  checklist?: { id: string; title: string; note: string; noHour: boolean; at: number; done: number | null }[];
   showDef?: any; zones?: { id: string; label: string; tz: string }[];
   clients?: { count: number; chef: number; operateurs: number; postes: Record<string, PosteInfo> };
   // Opérateur uniquement

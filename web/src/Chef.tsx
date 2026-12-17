@@ -38,7 +38,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showMenu, setShowMenu] = useState(false);
-  const [syncMenu, setSyncMenu] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
@@ -111,7 +110,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const qUi = QUALITY_UI[quality];
   const zones = st.zones || [];
   const syncAge = st.lastSync ? Math.max(0, Math.floor((now - st.lastSync.at) / 1000)) : null;
-  const opsConnected = POSTES.filter((p) => clients.postes[p]?.connected).length;
 
   const chefDisabled = !nextTop;
   const chefLabel = !nextTop ? (test ? "✅ TEST TERMINÉ" : "✅ SHOW TERMINÉ")
@@ -186,38 +184,17 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             <div className="flex flex-nowrap items-center gap-2 sm:gap-3">
             {/* Shows : choisir / importer / exporter JSON */}
             <div className="relative">
-              <button onClick={() => { setShowMenu((v) => !v); setSyncMenu(false); }} className="px-4 py-2 rounded-full text-sm font-bold bg-[var(--surface-2)] border border-[var(--line)]">📁 Shows</button>
+              <button onClick={() => { setShowMenu((v) => !v); }} className="px-4 py-2 rounded-full text-sm font-bold bg-[var(--surface-2)] border border-[var(--line)]">📁 Shows</button>
               {showMenu && <ShowsMenu st={st} run={run} close={() => setShowMenu(false)} />}
             </div>
-            <button onClick={() => { setEditOpen(true); setShowMenu(false); setSyncMenu(false); }} className="px-4 py-2 rounded-full text-sm font-bold bg-white border border-[var(--line)] hover:bg-[var(--surface-2)]">✏️ EDIT</button>
+            <button onClick={() => { setEditOpen(true); setShowMenu(false); }} className="px-4 py-2 rounded-full text-sm font-bold bg-white border border-[var(--line)] hover:bg-[var(--surface-2)]">✏️ EDIT</button>
             <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]">
               <span>🕐 UTC</span>
               <select aria-label="Fuseau horaire" value={st.zone} onChange={(e) => run("zone", { zone: e.target.value })} className="bg-transparent font-bold outline-none">
                 {zones.map((z) => <option key={z.id} value={z.id}>{z.label}</option>)}
               </select>
             </label>
-            <div className="relative">
-              <button onClick={() => { setSyncMenu((v) => !v); setShowMenu(false); }} className="px-4 py-2 rounded-full text-sm font-bold bg-white border border-[var(--line)] hover:bg-[var(--surface-2)]">🔄 Synchronisation Serveur</button>
-              {syncMenu && (
-                <div className="absolute left-0 top-full mt-2 w-[min(390px,92vw)] bg-white rounded-2xl border border-[var(--line)] shadow-xl p-4 z-50 max-h-[70vh] overflow-y-auto">
-                  <div className="flex justify-between items-center"><p className="font-extrabold text-sm">Synchronisation Serveur</p><button onClick={() => setSyncMenu(false)} className="text-sm px-2 py-1 rounded-full border border-[var(--line)]">Fermer</button></div>
-                  <div className="mt-3 grid gap-2 text-sm">
-                    <div className="rounded-xl bg-[var(--surface-2)] border border-[var(--line)] px-3 py-2.5"><p className="text-xs text-[var(--muted)]">Heure serveur</p><p className="mono font-bold mt-0.5">{fmtClock(now, tz)} · aller-retour {sync.rtt !== null ? `${Math.round(sync.rtt)} ms` : "—"}</p></div>
-                    <div className="rounded-xl bg-[var(--surface-2)] border border-[var(--line)] px-3 py-2.5"><p className="text-xs text-[var(--muted)]">Dernière synchro générale</p><p className="mono font-bold mt-0.5">{st.lastSync ? `${fmtClock(st.lastSync.at, tz)} · il y a ${syncAge}s` : "—"}</p></div>
-                    <div className="rounded-xl bg-[var(--surface-2)] border border-[var(--line)] px-3 py-2.5"><p className="text-xs text-[var(--muted)]">Clients connectés</p><p className="font-bold mt-0.5">{clients.count} au total · {clients.chef} Chef · {clients.operateurs} opérateur{clients.operateurs > 1 ? "s" : ""} · postes {opsConnected}/5</p></div>
-                  </div>
-                  <p className="mt-3 text-sm font-bold">Voyants par poste</p>
-                  <div className="mt-2 grid gap-1.5">
-                    {POSTES.map((op) => { const q = posteQuality(clients.postes[op]); const u = QUALITY_UI[q]; const p = clients.postes[op]; return (
-                      <div key={op} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-sm"><span className="font-bold">{op}</span><span className={`inline-flex items-center gap-1.5 text-xs font-black px-2 py-1 rounded-full border ${u.tone}`}><span aria-hidden="true">{u.dot}</span>{p?.connected ? `${u.label} · ±${Math.round((p.rtt ?? 0) / 2)} ms` : "Absent"}</span></div>
-                    ); })}
-                  </div>
-
-                  <button onClick={() => run("sync", {}, "📡 Synchro envoyée à tout le monde")} className="mt-3 w-full px-3 py-3 rounded-xl text-sm font-black bg-[var(--accent)] text-white">🔄 SYNC — SYNCHRONISER TOUT LE MONDE</button>
-                  <p className="mt-2 text-xs text-[var(--muted)]">Heure donnée par le serveur — jamais celle du téléphone. Le show tourne sur le serveur : Chef et Opérateurs affichent la même heure, en local comme en 4G.</p>
-                </div>
-              )}
-            </div>
+            <button onClick={() => { setShowMenu(false); run("sync"); }} title="Remet tout de suite tous les téléphones et la page Chef à l'heure du serveur" className={`px-4 py-2 rounded-full text-sm font-bold border whitespace-nowrap ${syncBanner ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-[var(--line)] hover:bg-[var(--surface-2)]"}`}>{syncBanner ? "✅ Synchronisé" : "🔄 Synchronisation Serveur"}</button>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : à T-10, si un poste concerné n'a pas donné son standby, le Chef reprend la main. Décoché : les tops partent sans vérification."><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> ⏺ Standby obligatoire</label>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : le show ne part pas seul à l'heure prévue. Tu lances le 1er top à la main (à l'heure voulue, même en retard), tout le show se cale dessus et les tops suivants repartent en AUTO. Décoché : comportement normal du jour J."><input type="checkbox" checked={st.settings.manualStart} onChange={(e) => run("setting", { key: "manualStart", value: e.target.checked })} /> 🕐 Départ manuel</label>
               <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold border whitespace-nowrap ${test || askTest ? "bg-[#ffb020] border-[#ffb020] text-black" : "bg-white border-[var(--line)]"}`} title="Répétition : lance un top, l'heure du show saute à ce top et les suivants se recalent. En quittant, le show revient au tout début."><input type="checkbox" checked={test} onChange={() => { if (!test && Object.keys(st.fired).length > 0 && !askTest) { setAskTest(true); return; } setAskTest(false); run("testReal"); }} /> {askTest && !test ? "Show en cours : sûr ?" : "🧪 Show test"}</label>
@@ -312,7 +289,9 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <CheckList st={st} now={now} run={run} />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 empty:hidden">
             {pre.map((p) => {
               const diff = d(p); const active = selectedId === p.id; const isNext = nextTop?.id === p.id;
               return (
@@ -446,6 +425,49 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   );
 }
 
+/* ----------------------- Check-list du Chef (avant le show) ----------------------- */
+function CheckList({ st, now, run }: { st: ShowState; now: number; run: (a: string, b?: any, ok?: string) => Promise<any> }) {
+  const [time, setTime] = useState("");
+  const [title, setTitle] = useState("");
+  const list = st.checklist || [];
+  const done = list.filter((x) => x.done).length;
+  const all = list.length > 0 && done === list.length;
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const r = await run("addCheck", { time, title: title.trim() });
+    if (r.ok) { setTitle(""); setTime(""); }
+  };
+  return (
+    <div className={`bg-white rounded-2xl border shadow-sm overflow-hidden ${all ? "border-emerald-400" : "border-[var(--line)]"}`}>
+      <div className="p-4 sm:p-5 pb-3 flex flex-wrap justify-between gap-2 items-center">
+        <div><h2 className="text-lg sm:text-xl font-extrabold">☑️ Check-list avant le show</h2><p className="text-xs text-[var(--muted)] mt-0.5">Pour toi seulement : rien n'est envoyé aux postes.</p></div>
+        <span className={`text-sm font-black px-3 py-1 rounded-full border ${all ? "bg-emerald-600 border-emerald-600 text-white" : "bg-[var(--surface-2)] border-[var(--line)]"}`}>{all ? "✅ Tout est fait" : `${done} / ${list.length}`}</span>
+      </div>
+      <div className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
+        {list.map((x) => {
+          const late = !x.done && !x.noHour && now >= x.at;
+          return (
+            <div key={x.id} className={`flex items-center gap-2 pr-4 sm:pr-5 ${x.done ? "bg-emerald-50" : late ? "bg-red-50" : ""}`}>
+              <label className="flex-1 min-w-0 flex items-center gap-3 pl-4 sm:pl-5 py-3 cursor-pointer">
+                <input type="checkbox" checked={!!x.done} onChange={() => run("toggleCheck", { id: x.id })} className="w-6 h-6 shrink-0 accent-emerald-600" />
+                {!x.noHour && <span className={`mono text-sm font-bold shrink-0 ${late ? "text-red-700" : ""}`}>{fmtHM(x.at, st.tz)}</span>}
+                <span className="min-w-0"><span className={`block font-bold leading-tight [overflow-wrap:anywhere] ${x.done ? "line-through text-[var(--muted)]" : ""}`}>{x.title}</span>{x.note && <span className="block text-xs text-[var(--muted)] [overflow-wrap:anywhere]">{x.note}</span>}</span>
+              </label>
+              {x.done ? <span className="text-xs font-bold text-emerald-700 shrink-0">fait à {fmtHM(x.done, st.tz)}</span> : late && <span className="text-xs font-black text-red-700 shrink-0">À FAIRE</span>}
+              <button onClick={() => run("deleteCheck", { id: x.id }, `Ligne supprimée : ${x.title}`)} aria-label={`Supprimer ${x.title}`} className="p-2 rounded-full border border-[var(--line)] bg-white hover:bg-red-50 shrink-0"><Trash2 size={15} /></button>
+            </div>
+          );
+        })}
+      </div>
+      <form onSubmit={add} className="p-4 sm:p-5 bg-[var(--surface-2)] border-t border-[var(--line)] flex flex-wrap items-end gap-2">
+        <label className="w-[130px]"><span className="text-xs text-[var(--muted)]">Heure (facultatif)</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
+        <label className="flex-1 min-w-[180px]"><span className="text-xs text-[var(--muted)]">À vérifier</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex. Check talkback" className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
+        <button className="bg-[var(--accent)] text-white px-4 py-2.5 rounded-full text-sm font-bold">+ Ajouter</button>
+      </form>
+    </div>
+  );
+}
+
 /* ----------------------- Menu Shows (import / export JSON) ----------------------- */
 function ShowsMenu({ st, run, close }: { st: ShowState; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
   const [importText, setImportText] = useState("");
@@ -503,12 +525,11 @@ function ShowsMenu({ st, run, close }: { st: ShowState; run: (a: string, b?: any
 }
 
 /* ----------------------- EDIT : éditer le show sans télécharger ----------------------- */
-type DraftTop = { id: string; time: string; title: string; owner: string; duration: number; color: string; note: string; operators: string[]; free: boolean; noHour: boolean };
+type DraftTop = { id: string; time: string; title: string; owner: string; duration: number; color: string; note: string; operators: string[]; free: boolean; noHour: boolean; check?: boolean };
 function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
   const s = st.showDef || {};
   const toDraft = (list: any[]): DraftTop[] => (list || []).map((p: any) => {
-    const t = st.tops.find((x) => x.id === p.id);
-    return { id: p.id, time: p.noHour ? "" : t ? fmtHM(t.base, st.tz) : st.show.start, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
+    return { id: p.id, time: p.noHour ? "" : fmtHM(st.show.startMs + p.offset * 1000, st.tz), check: p.check, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
   });
   const [name, setName] = useState<string>(s.name || "");
   const [dateLabel, setDateLabel] = useState<string>(s.dateLabel || "");
@@ -526,15 +547,16 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
   };
   const row = (p: DraftTop, idx: number, onUpd: (id: string, patch: Partial<DraftTop>) => void, onDel: (() => void) | null) => (
     <div key={p.id} className="grid gap-2 sm:grid-cols-[100px_1fr_140px_80px] items-end rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
-      <label className="block"><span className="text-xs text-[var(--muted)]">{p.free ? "Vers (facultatif)" : "Heure"}</span><input type="time" value={p.time} onChange={(e) => onUpd(p.id, { time: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
+      <label className="block"><span className="text-xs text-[var(--muted)]">{p.check ? "Heure (facultatif)" : p.free ? "Vers (facultatif)" : "Heure"}</span><input type="time" value={p.time} onChange={(e) => onUpd(p.id, { time: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <label className="block min-w-0"><span className="text-xs text-[var(--muted)]">Top</span><input value={p.title} onChange={(e) => onUpd(p.id, { title: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <label className="block"><span className="text-xs text-[var(--muted)]">Responsable</span><input value={p.owner} onChange={(e) => onUpd(p.id, { owner: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <label className="block"><span className="text-xs text-[var(--muted)]">Durée (s)</span><input type="number" min={5} value={p.duration} onChange={(e) => onUpd(p.id, { duration: Number(e.target.value) })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <div className="sm:col-span-4 flex flex-wrap items-center gap-1.5">
-        <span className="text-[11px] text-[var(--muted)] mr-1">Postes :</span>
-        {POSTES.map((op) => { const on = p.operators.includes(op); return <button key={op} type="button" onClick={() => onUpd(p.id, { operators: on ? p.operators.filter((x) => x !== op) : [...p.operators, op] })} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? "bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}
+        {!p.check && <span className="text-[11px] text-[var(--muted)] mr-1">Postes :</span>}
+        {!p.check && POSTES.map((op) => { const on = p.operators.includes(op); return <button key={op} type="button" onClick={() => onUpd(p.id, { operators: on ? p.operators.filter((x) => x !== op) : [...p.operators, op] })} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? "bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}
         {onDel && <button type="button" onClick={onDel} className="ml-auto px-3 py-1.5 rounded-full text-xs font-bold bg-white border border-[var(--line)] hover:bg-red-50">Supprimer</button>}
-        <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.free} onChange={(e) => onUpd(p.id, { free: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Sans temps <span className="font-normal text-[var(--muted)]">pas de compte à rebours, donné à la main</span></label>
+        {p.check !== undefined && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.check} onChange={(e) => onUpd(p.id, { check: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Check-list du Chef <span className="font-normal text-[var(--muted)]">à cocher par toi, pas envoyé aux postes</span></label>}
+        {!p.check && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.free} onChange={(e) => onUpd(p.id, { free: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Sans temps <span className="font-normal text-[var(--muted)]">pas de compte à rebours, donné à la main</span></label>}
         <span className="text-[11px] text-[var(--muted)] w-full">Top {idx + 1}</span>
       </div>
     </div>
@@ -552,7 +574,7 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
             <label className="block"><span className="text-xs font-bold text-[var(--muted)]">Heure de début prévue</span><input type="time" value={start} onChange={(e) => setStart(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)]" /></label>
             <label className="block sm:col-span-2"><span className="text-xs font-bold text-[var(--muted)]">Fuseau (UTC)</span><select value={zone} onChange={(e) => setZone(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white">{(st.zones || []).map((z) => <option key={z.id} value={z.id}>{z.label}</option>)}</select></label>
           </div>
-          <h3 className="font-extrabold mt-5">Avant le show ({pre.length})</h3>
+          <div className="mt-5 flex flex-wrap justify-between gap-2 items-center"><h3 className="font-extrabold">Avant le show ({pre.length})</h3><button onClick={() => setPre((l) => [...l, { id: `pre-${Date.now()}`, time: start, title: "Nouveau check", owner: "Chef", duration: 30, color: "#111827", note: "", operators: ["Régie"], free: false, noHour: false, check: true }])} className="px-3 py-2 rounded-full text-sm font-bold bg-[#111827] text-white">+ Ajouter avant le show</button></div>
           <div className="mt-2 grid gap-2">{pre.map((p, i) => row(p, i, updPre, () => setPre((l) => l.filter((x) => x.id !== p.id))))}</div>
           <div className="mt-5 flex flex-wrap justify-between gap-2 items-center"><h3 className="font-extrabold">Tops du show ({prog.length})</h3><button onClick={() => setProg((l) => [...l, { id: `edit-${Date.now()}`, time: start, title: "Nouveau top", owner: "Régie son", duration: 90, color: "#7c3aed", note: "", operators: ["Régie"], free: false, noHour: false }])} className="px-3 py-2 rounded-full text-sm font-bold bg-[#111827] text-white">+ Ajouter un top</button></div>
           <div className="mt-2 grid gap-2">{prog.map((p, i) => row(p, i, updProg, () => setProg((l) => l.filter((x) => x.id !== p.id))))}{prog.length === 0 && <p className="text-sm">Aucun top — ajoute un top.</p>}</div>
