@@ -5,6 +5,7 @@ export type Top = {
   id: string; index: number; title: string; owner: string; note: string; color: string; duration: number;
   operators: string[]; section: number; pre: boolean; custom: boolean; free: boolean; noHour: boolean; offset: number; base: number; target: number;
 };
+export type Mark = { id: string; title: string; note: string; offset: number };
 export type Delay = { id: string; topId: string; title: string; poste: string; sec: number; label: string; status: "pending" | "accepted" | "refused"; at: number };
 export type PosteInfo = { connected: boolean; rtt?: number | null; age?: number; n?: number };
 export type ShowState = {
@@ -19,12 +20,14 @@ export type ShowState = {
   missing: Record<string, string[]>; nextIndex: number | null; chronoStart: number | null;
   settings: { showReal: boolean; boucans: boolean; requireStandby: boolean; manualStart: boolean };
   seek: { at: number; pos: number } | null;
+  current: { topId: string; title: string; at: number; endAt: number; need: string[]; fin: Record<string, { at: number; by: string }> } | null;
   started: boolean; go: { topId: string; title: string; at: number } | null;
   lastSync: { at: number } | null; chefConnected: boolean;
   tops: Top[]; delays: Delay[];
   // Chef uniquement
   shows?: { id: string; name: string; dateLabel: string; start: string }[];
   checklist?: { id: string; title: string; note: string; noHour: boolean; at: number; done: number | null }[];
+  marks?: Mark[];
   showDef?: any; zones?: { id: string; label: string; tz: string }[];
   clients?: { count: number; chef: number; operateurs: number; postes: Record<string, PosteInfo> };
   // Opérateur uniquement

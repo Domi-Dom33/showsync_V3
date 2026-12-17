@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import {
   useShowSync, ShowState, Top, POSTES, DELAY_OPTIONS, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
-  fmtCountdown, fmtNegative, fmtHM, fmtClock, cellStyle, alertFor, QUALITY_UI, lsGet, lsSet,
+  fmtCountdown, fmtHMSS, fmtNegative, fmtHM, fmtClock, cellStyle, alertFor, QUALITY_UI, lsGet, lsSet,
 } from "./lib/core";
 
 /* ======================================================================
@@ -144,6 +144,12 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const d = (t: Top) => diffSec(t, st, now);
   const liveHM = (t: Top) => fmtHM(test ? t.base : effTarget(t, st, now), tz);
   const realHM = (t: Top) => fmtHM(t.base, tz);
+  // Ce qui est en cours (pour tous les postes) et FIN OK (postes concernés, à partir d'1 min avant la fin prévue)
+  const cur = st.go ? null : st.current;
+  const elapsed = cur ? Math.max(0, Math.floor((ne - cur.at) / 1000)) : 0;
+  const finLeft = cur ? Math.ceil((cur.endAt - ne) / 1000) : 0;
+  const finGiven = !!cur?.fin[poste];
+  const finAsk = !!cur && cur.need.includes(poste) && !finGiven && finLeft <= 60 && (elapsed >= 8 || finLeft <= 10);
   const standbyOk = (t: Top) => !!st.standby[t.id]?.[poste];
 
   // GO TOP : au départ du top (AUTO ou Chef), le GO se valide tout seul, reste affiché 8 s (3 s si le suivant arrive dans moins de 10 s), puis mon prochain top prend la place.
@@ -209,6 +215,28 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
       {st.paused && <div className="rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 px-4 py-3 font-black text-sm">{test && !st.started ? "🧪 SHOW TEST — en attente du GO SHOW" : "⏸ PAUSE — chronos figés par le Chef"}</div>}
       {msg && <p className={`text-sm font-bold ${msg.kind === "ok" ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
 
+      {cur && (
+        <div data-elapsed className="rounded-2xl bg-white border border-[var(--line)] px-4 py-3 flex items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <p className="text-[11px] font-black tracking-widest uppercase text-[var(--muted)]">En cours</p>
+            <p className="font-extrabold leading-tight mt-0.5 [overflow-wrap:anywhere]">{cur.title}</p>
+            {st.chronoStart && ne >= st.chronoStart && <p className="text-xs text-[var(--muted)] mt-1">Show commencé depuis <span className="mono font-bold">{fmtHMSS(Math.floor((ne - st.chronoStart) / 1000))}</span></p>}
+            {finGiven && <p className="text-xs font-black text-emerald-700 mt-1">🏁 FIN OK donné</p>}
+          </div>
+          <div className="text-right shrink-0">
+            <p className="text-[11px] font-bold text-[var(--muted)]">depuis</p>
+            <p className="mono font-black tabular-nums leading-none text-emerald-700" style={{ fontSize: "clamp(26px,7.5vw,44px)" }}>{fmtHMSS(elapsed)}</p>
+          </div>
+        </div>
+      )}
+      {finAsk && cur && (
+        <article data-fin className="rounded-2xl border-2 border-amber-400 bg-white p-5 shadow-sm text-center">
+          <p className="text-sm font-black tracking-widest">🏁 {finLeft > 0 ? `FIN PRÉVUE DANS ${fmtHMSS(finLeft)}` : "FIN PRÉVUE — C'EST FINI ?"}</p>
+          <p className="mt-2 text-xl font-black leading-tight [overflow-wrap:anywhere]">{cur.title}</p>
+          <button onClick={() => run("finOk", { topId: cur.topId }, "FIN OK envoyé au Chef.")} className="mt-4 w-full py-5 rounded-2xl text-2xl font-black bg-amber-400 text-black">🏁 FIN OK</button>
+          <p className="mt-2 text-xs text-[var(--muted)]">Appuie quand c'est vraiment fini : ça compte comme ton standby pour la suite.</p>
+        </article>
+      )}
       {st.go && (
         <article className={`rounded-2xl border p-5 sm:p-6 shadow-sm text-center bg-white border-[var(--line)] ${st.paused ? "" : "blink-red"}`}>
           <p className="text-lg font-black tracking-widest">▶ GO SHOW</p>

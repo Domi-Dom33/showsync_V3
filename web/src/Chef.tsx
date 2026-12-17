@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, Square, Clock3, Radio, Plus, Trash2, Maximize, Volume2, AlertTriangle, Download, Upload, RotateCcw } from "lucide-react";
 import {
-  useShowSync, ShowState, Top, POSTES, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
+  useShowSync, ShowState, Top, Mark, POSTES, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
   fmtCountdown, fmtHMSS, fmtChrono, fmtHM, fmtClock, cellStyle, QUALITY_UI, posteQuality,
 } from "./lib/core";
 
@@ -149,6 +149,24 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
     if (box && el) box.scrollTo({ left: el.offsetLeft - box.offsetLeft - 24, behavior: "smooth" });
   }, [headIdx, compact, st.started]);
   const infoTop = byId(infoId);
+  // Notes (repères) : posées dans le bloc où elles tombent, sur deux lignes en alternance pour ne pas se chevaucher
+  const marks = st.marks || [];
+  const showPos = !st.started ? -Infinity : drag !== null ? drag : timed[headIdx] ? timed[headIdx].offset + headFrac * (segEnd(headIdx) - timed[headIdx].offset) : -Infinity;
+  const [noteEdit, setNoteEdit] = useState<{ id?: string; time: string; title: string } | null>(null);
+  const planHM = (offset: number) => fmtHM(st.show.startMs + offset * 1000, tz);
+  const flags = (i: number, onTap: (m: Mark) => void) => marks.map((m, k) => {
+    const from = timed[i].offset, to = segEnd(i);
+    if (!((m.offset >= from || i === 0) && (m.offset < to || i === timed.length - 1))) return null;
+    const f = Math.min(1, Math.max(0, (m.offset - from) / Math.max(1, to - from)));
+    const right = i === timed.length - 1 && f > 0.4;
+    return (
+      <React.Fragment key={m.id}>
+        <span aria-hidden="true" className={`absolute bottom-0 w-0.5 bg-amber-400 z-10 ${m.offset <= showPos ? "opacity-40" : ""}`} style={{ left: `clamp(0px, ${f * 100}%, calc(100% - 2px))`, top: k % 2 ? 24 : 2 }} />
+        <button data-note onClick={() => onTap(m)} title={`${planHM(m.offset)} · ${m.title}`} className={`absolute z-20 max-w-[190px] h-[20px] px-1.5 rounded text-[11px] font-bold leading-none whitespace-nowrap overflow-hidden text-ellipsis bg-amber-400 text-black ${m.offset <= showPos ? "opacity-40" : ""}`} style={{ top: k % 2 ? 24 : 2, ...(right ? { right: `${(1 - f) * 100}%` } : { left: `${f * 100}%` }) }}>📌 <span className="mono">{planHM(m.offset)}</span> {m.title}</button>
+      </React.Fragment>
+    );
+  });
+  const infoMark = marks.find((m) => m.id === infoId);
   const canDrag = st.started && !st.go && !test;
   const freeWaiting = tops.filter((t) => isFreeWaiting(t, st) );
   const giveTop = (t: Top) => run("launch", { topId: t.id }, `Top donné : ${t.title}`);
@@ -168,7 +186,13 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   // À T-10 (et tant que le top est retenu) : seul le top concerné clignote en rouge
   const blinkId = nextTop && st.started && !st.paused && (held || (nextDiff >= 0 && nextDiff <= 10)) ? nextTop.id : null;
   const inWindow = !!nextTop && st.started && !held && !st.paused && nextDiff >= 0 && nextDiff <= 10;
-  const waitingPostes = nextTop ? nextTop.operators.filter((op) => !st.standby[nextTop.id]?.[op]) : [];
+  // FIN OK : attendu des postes du top en cours, à partir d'1 min avant sa fin prévue
+  const cur = st.current;
+  const finMissing = cur ? cur.need.filter((op) => !cur.fin[op]) : [];
+  const finOpen = !!cur && !st.go && cur.endAt - ne <= 60000;
+  const finWait = (op: string) => finOpen && finMissing.includes(op);
+  const freshFin = (op: string) => !!cur?.fin[op] && cur.fin[op].by !== "chef" && now - cur.fin[op].at < 10000;
+  const waitingPostes = nextTop ? POSTES.filter((op) => (nextTop.operators.includes(op) && !st.standby[nextTop.id]?.[op]) || finMissing.includes(op)) : [];
   const pendingDelays = (st.delays || []).filter((x) => { const t = byId(x.topId); return x.status === "pending" && !!t && isPendingTop(t, st); });
   // Standby reçu à l'instant d'un poste (pas ceux validés par le Chef) : sa ligne clignote en vert 10 s
   const freshStandby = (op: string) => tops.filter((t) => { const x = st.standby[t.id]?.[op]; return !!x && x.by !== "chef" && !st.fired[t.id] && now - x.at < 10000; }).sort((a, b) => st.standby[b.id][op].at - st.standby[a.id][op].at)[0];
@@ -230,19 +254,22 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const postesList = (
                 <div className="grid gap-2">
                   {POSTES.map((op) => {
-                    const s = posteState(op, nextTop);
+                    const s0 = posteState(op, nextTop);
+                    const fin = finWait(op), finGiven = freshFin(op);
+                    const s = fin ? "fin" : s0;
                     const sync = QUALITY_UI[posteQuality(clients.postes[op])];
                     const asks = pendingDelays.filter((x) => x.poste === op);
                     const fresh = freshStandby(op);
-                    const anim = asks.length ? "poste-time" : fresh ? "poste-standby" : inWindow && s !== "na" ? "poste-blink" : "bg-white text-[#111827]";
+                    const anim = asks.length ? "poste-time" : fresh || finGiven ? "poste-standby" : inWindow && (fin || s0 !== "na") ? "poste-blink" : "bg-white text-[#111827]";
                     return (
                       <div key={op} className={`rounded-lg ${anim}`}>
-                      <button disabled={s === "na" || s === "ok"} onClick={() => nextTop && run("standbyForce", { topId: nextTop.id, poste: op }, `Standby ${op} pris par le Chef.`)} title={s === "waiting" || s === "missing" ? "Le Chef reprend : valider ce standby" : undefined} className={`w-full text-left flex items-center justify-between gap-2 rounded-lg px-3 py-2.5`}>
+                      <button disabled={s === "na" || s === "ok"} onClick={() => fin ? run("finForce", { topId: cur!.topId, poste: op }, `FIN OK ${op} validé par le Chef.`) : nextTop && run("standbyForce", { topId: nextTop.id, poste: op }, `Standby ${op} pris par le Chef.`)} title={s === "waiting" || s === "missing" ? "Le Chef reprend : valider ce standby" : undefined} className={`w-full text-left flex items-center justify-between gap-2 rounded-lg px-3 py-2.5`}>
                         <span className="font-bold text-sm min-w-0 [overflow-wrap:anywhere]">{op}</span>
-                        <span className={`text-xs font-bold px-2 py-1 rounded-full border shrink-0 ${s === "ok" ? "bg-emerald-100 text-emerald-700 border-emerald-200" : s === "missing" ? "bg-red-100 text-red-700 border-red-200" : s === "na" ? "bg-[var(--surface-2)] text-[var(--muted)] border-[var(--line)]" : "bg-amber-100 text-amber-800 border-amber-200"}`}>{s === "ok" ? "🟢 Prêt" : s === "missing" ? (clients.postes[op]?.connected ? "🔴 Pas prêt" : "🔴 Absent") : s === "na" ? "— Non concerné" : "🟠 En attente"}</span>
+                        <span className={`text-xs font-bold px-2 py-1 rounded-full border shrink-0 ${s === "ok" ? "bg-emerald-100 text-emerald-700 border-emerald-200" : s === "missing" ? "bg-red-100 text-red-700 border-red-200" : s === "na" ? "bg-[var(--surface-2)] text-[var(--muted)] border-[var(--line)]" : "bg-amber-100 text-amber-800 border-amber-200"}`}>{s === "fin" ? "🏁 Fin attendue" : s === "ok" ? "🟢 Prêt" : s === "missing" ? (clients.postes[op]?.connected ? "🔴 Pas prêt" : "🔴 Absent") : s === "na" ? "— Non concerné" : "🟠 En attente"}</span>
                         <span className="inline-flex items-center text-xs shrink-0" title={`Synchro : ${sync.label}`}>{sync.dot}</span>
                       </button>
-                      {fresh && !asks.length && <p className="px-3 pb-2 text-xs font-black [overflow-wrap:anywhere]">✅ STANDBY donné · {fresh.title}</p>}
+                      {finGiven && !asks.length && <p className="px-3 pb-2 text-xs font-black [overflow-wrap:anywhere]">🏁 FIN OK · {cur!.title}</p>}
+                      {fresh && !finGiven && !asks.length && <p className="px-3 pb-2 text-xs font-black [overflow-wrap:anywhere]">✅ STANDBY donné · {fresh.title}</p>}
                       {asks.map((x) => (
                         <div key={x.id} className="px-3 pb-2.5">
                           <p className="text-xs font-black [overflow-wrap:anywhere]">⏱ Demande +{x.label} · {x.title}</p>
@@ -328,9 +355,11 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           ))}
           <div className="rounded-2xl bg-white border border-[var(--line)] p-3">
             <p className="text-sm font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">touche un top pour voir le détail</span></p>
-            <div ref={mobTl} data-mobtl className="mt-2 flex h-24 rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
+            <div ref={mobTl} data-mobtl className="mt-2 flex rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
               {timed.map((t, i) => (
-                <button key={t.id} onClick={() => setInfoId(t.id)} className={`relative shrink-0 basis-[112px] min-w-0 overflow-hidden flex flex-col items-center justify-center text-white px-1.5 ${nextTop?.id === t.id ? "ring-2 ring-inset ring-white" : ""} ${!isPendingTop(t, st) && i !== headIdx ? "opacity-40" : ""}`} style={{ flexGrow: t.duration, background: t.color }}>
+                <div key={t.id} className="shrink-0 basis-[112px] min-w-0" style={{ flexGrow: segEnd(i) - t.offset }}>
+                {marks.length > 0 && <div className="relative h-[48px]">{flags(i, (m) => setInfoId(m.id))}</div>}
+                <button onClick={() => setInfoId(t.id)} className={`relative w-full h-24 overflow-hidden flex flex-col items-center justify-center text-white px-1.5 ${nextTop?.id === t.id ? "ring-2 ring-inset ring-white" : ""} ${!isPendingTop(t, st) && i !== headIdx ? "opacity-40" : ""}`} style={{ background: t.color }}>
                   <span className="mono text-sm font-bold">{liveHM(t)}</span>
                   <span className="w-full text-center text-xs font-bold leading-tight mt-0.5 line-clamp-3 break-words">{t.title}</span>
                   {i === headIdx && st.started && <>
@@ -338,6 +367,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                     <span data-playhead aria-hidden="true" className="absolute inset-y-0 w-[5px] -ml-[2px] bg-white pointer-events-none z-10" style={{ left: `clamp(2px, ${headFrac * 100}%, calc(100% - 3px))`, boxShadow: "0 0 0 2px #111827, 0 0 10px 3px rgba(255,255,255,.9)", transition: "left .25s linear" }} />
                   </>}
                 </button>
+                </div>
               ))}
             </div>
           </div>
@@ -349,6 +379,18 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
       <footer className="shrink-0 bg-white border-t border-[var(--line)] px-3 pt-3" style={{ paddingBottom: "calc(.75rem + env(safe-area-inset-bottom,0px))" }}>
         <div className="mx-auto w-full max-w-[820px] big-go">{mainButton}</div>
       </footer>
+      {infoMark && (
+        <div onClick={() => setInfoId(null)} className="fixed inset-0 z-50 bg-black/70 grid place-items-center p-3">
+          <div role="dialog" aria-label={infoMark.title} onClick={(e) => e.stopPropagation()} className="w-full max-w-[520px] rounded-2xl bg-white border border-[var(--line)] p-5">
+            <p className="text-sm font-black text-amber-800">📌 NOTE · pas un top</p>
+            <h2 className="mt-2 text-2xl font-black leading-tight [overflow-wrap:anywhere]">{infoMark.title}</h2>
+            <p className="mt-3 text-base font-bold">Heure prévue : <span className="mono">{planHM(infoMark.offset)}</span></p>
+            {st.started && infoMark.offset > showPos && <p className="mt-1 text-base font-bold">Dans : <span className="mono text-xl">{fmtHMSS(Math.ceil(infoMark.offset - showPos))}</span></p>}
+            {infoMark.note && <p className="mt-2 text-base [overflow-wrap:anywhere]">{infoMark.note}</p>}
+            <button onClick={() => setInfoId(null)} className="mt-4 w-full py-4 rounded-2xl text-lg font-black mode-on bg-[#111827] text-white">Fermer</button>
+          </div>
+        </div>
+      )}
       {infoTop && <TopInfo t={infoTop} st={st} isNext={nextTop?.id === infoTop.id} remaining={held && nextTop?.id === infoTop.id ? "T-10" : fmtCountdown(d(infoTop))} plan={realHM(infoTop)} live={liveHM(infoTop)} close={() => setInfoId(null)} />}
     </div>
   );
@@ -429,7 +471,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
 
       <main className="mx-auto w-full px-3 sm:px-5 py-4 sm:py-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] items-start">
         {/* ================= GAUCHE — PUPITRE DE CONTRÔLE ================= */}
-        <section className="min-w-0 space-y-4 pb-36">
+        <section className={`min-w-0 space-y-4 ${marks.length ? "pb-52" : "pb-36"}`}>
           {freeCard}
 
           {pendingDelays.length > 0 && (
@@ -500,10 +542,12 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           {/* TIMELINE — fixée en bas de l'écran quoi qu'il arrive, la liste des tops défile derrière */}
           <div data-timeline className="fixed bottom-2 left-3 right-3 sm:left-5 sm:right-5 lg:right-[416px] z-30 bg-white rounded-2xl border border-[var(--line)] shadow-[0_-6px_24px_rgba(17,24,39,.18)] p-3 sm:p-4">
             {drag !== null && <div className="absolute left-1/2 -translate-x-1/2 -top-12 px-5 py-2 rounded-full bg-[#111827] text-white font-black whitespace-nowrap shadow-lg">Heure du show : <span className="mono text-lg">{posClock(drag)}</span></div>}
-            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">glisse la barre pour avancer ou reculer · clique un top pour reprendre de là</span></h2><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
-            <div ref={tlRef} className="mt-2 flex h-16 rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
+            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">glisse la barre pour avancer ou reculer · clique un top pour reprendre de là</span></h2><button onClick={() => setNoteEdit({ time: planHM(Number.isFinite(showPos) ? showPos : timed[0]?.offset ?? 0), title: "" })} className="ml-auto mr-2 px-3 py-1.5 rounded-full text-xs font-black bg-amber-400 text-black whitespace-nowrap">📌 + Note</button><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
+            <div ref={tlRef} className="mt-2 flex rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
               {timed.map((p, i) => (
-                <button key={p.id} onClick={() => pickTimeline(p)} title={p.title} className={`relative min-w-[72px] flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${fromId === p.id ? "ring-4 ring-inset ring-white" : !isPendingTop(p, st) && i !== headIdx ? "opacity-40" : ""}`} style={{ flexGrow: p.duration, background: p.color }}>
+                <div key={p.id} className="shrink-0 basis-[92px] min-w-0" style={{ flexGrow: segEnd(i) - p.offset }}>
+                {marks.length > 0 && <div className="relative h-[48px]">{flags(i, (m) => setNoteEdit({ id: m.id, time: planHM(m.offset), title: m.title }))}</div>}
+                <button onClick={() => pickTimeline(p)} title={p.title} className={`relative w-full h-16 overflow-hidden flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${fromId === p.id ? "ring-4 ring-inset ring-white" : !isPendingTop(p, st) && i !== headIdx ? "opacity-40" : ""}`} style={{ background: p.color }}>
                   <span className="[overflow-wrap:anywhere] leading-tight">{p.title.split("·")[0]}</span>
                   {i === headIdx && st.started && <>
                     <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-white/30 pointer-events-none" style={{ width: `${headFrac * 100}%` }} />
@@ -511,6 +555,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                     {canDrag && <span data-handle title="Glisse pour avancer ou reculer le show" onPointerDown={startDrag} onClick={(e) => e.stopPropagation()} className="absolute inset-y-0 w-9 -ml-[18px] z-20 cursor-ew-resize grid place-items-center" style={{ left: `clamp(8px, ${headFrac * 100}%, calc(100% - 8px))`, touchAction: "none" }}><span className="w-5 h-7 rounded-md bg-white border-2 border-[#111827] text-[#111827] text-[10px] font-black grid place-items-center shadow">⇔</span></span>}
                   </>}
                 </button>
+                </div>
               ))}
             </div>
           </div>
@@ -539,7 +584,39 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           </div>
         </aside>
       </main>
+      {noteEdit && <NoteModal init={noteEdit} run={run} close={() => setNoteEdit(null)} />}
       {editOpen && <EditModal st={st} run={run} close={() => setEditOpen(false)} />}
+    </div>
+  );
+}
+
+/* ----------------------- Note sur la timeline : ajouter / modifier / supprimer ----------------------- */
+function NoteModal({ init, run, close }: { init: { id?: string; time: string; title: string }; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
+  const [time, setTime] = useState(init.time);
+  const [title, setTitle] = useState(init.title);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const r = await run("saveMark", { id: init.id, time, title }, init.id ? "Note modifiée." : "Note ajoutée sur la timeline.");
+    if (r.ok) close(); else setErr(r.msg || "Non enregistré");
+  };
+  const del = async () => { const r = await run("deleteMark", { id: init.id }, "Note supprimée."); if (r.ok) close(); };
+  return (
+    <div onClick={close} className="fixed inset-0 z-50 bg-black/60 grid place-items-center p-4">
+      <form onSubmit={save} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Note" className="w-full max-w-[460px] rounded-2xl bg-white border border-[var(--line)] shadow-xl p-5">
+        <h2 className="text-lg font-extrabold">📌 {init.id ? "Modifier la note" : "Nouvelle note"}</h2>
+        <p className="text-xs text-[var(--muted)] mt-1">Un repère pour toi sur la timeline : pas un top, rien n'est envoyé aux postes.</p>
+        <div className="mt-4 flex gap-2">
+          <label className="w-[130px] shrink-0"><span className="text-xs text-[var(--muted)]">Heure prévue</span><input type="time" required value={time} onChange={(e) => setTime(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
+          <label className="flex-1 min-w-0"><span className="text-xs text-[var(--muted)]">Texte</span><input autoFocus required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex. Fin du concert" className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
+        </div>
+        {err && <p className="mt-2 text-sm font-bold text-red-600">{err}</p>}
+        <div className="mt-4 flex flex-wrap gap-2 justify-end">
+          {init.id && <button type="button" onClick={del} className="mr-auto px-4 py-2.5 rounded-full text-sm font-bold border border-[var(--line)] bg-white">Supprimer</button>}
+          <button type="button" onClick={close} className="px-4 py-2.5 rounded-full text-sm font-bold border border-[var(--line)] bg-white">Annuler</button>
+          <button className="px-4 py-2.5 rounded-full text-sm font-black bg-amber-400 text-black">Enregistrer</button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -633,19 +710,19 @@ function ShowsMenu({ st, run, close }: { st: ShowState; run: (a: string, b?: any
 }
 
 /* ----------------------- EDIT : éditer le show sans télécharger ----------------------- */
-type DraftTop = { id: string; time: string; title: string; owner: string; duration: number; color: string; note: string; operators: string[]; free: boolean; noHour: boolean; check?: boolean };
+type DraftTop = { id: string; time: string; title: string; owner: string; duration: number; color: string; note: string; operators: string[]; free: boolean; noHour: boolean; check?: boolean; mark?: boolean };
 function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
   const s = st.showDef || {};
-  const toDraft = (list: any[]): DraftTop[] => (list || []).map((p: any) => {
-    return { id: p.id, time: p.noHour ? "" : fmtHM(st.show.startMs + p.offset * 1000, st.tz), check: p.check, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
+  const toDraft = (list: any[], isPre: boolean): DraftTop[] => (list || []).map((p: any) => {
+    return { id: p.id, time: p.noHour ? "" : fmtHM(st.show.startMs + p.offset * 1000, st.tz), check: p.check, mark: isPre ? undefined : !!p.mark, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
   });
   const [name, setName] = useState<string>(s.name || "");
   const [dateLabel, setDateLabel] = useState<string>(s.dateLabel || "");
   const [date, setDate] = useState<string>(s.date || "");
   const [start, setStart] = useState<string>(s.start || "20:00");
   const [zone, setZone] = useState<string>(st.zone);
-  const [pre, setPre] = useState<DraftTop[]>(() => toDraft(s.pre));
-  const [prog, setProg] = useState<DraftTop[]>(() => toDraft(s.prog));
+  const [pre, setPre] = useState<DraftTop[]>(() => toDraft(s.pre, true));
+  const [prog, setProg] = useState<DraftTop[]>(() => toDraft(s.prog, false));
   const [err, setErr] = useState<string | null>(null);
   const upd = (set: React.Dispatch<React.SetStateAction<DraftTop[]>>) => (id: string, patch: Partial<DraftTop>) => set((l) => l.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   const updPre = upd(setPre), updProg = upd(setProg);
@@ -660,11 +737,12 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
       <label className="block"><span className="text-xs text-[var(--muted)]">Responsable</span><input value={p.owner} onChange={(e) => onUpd(p.id, { owner: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <label className="block"><span className="text-xs text-[var(--muted)]">Durée (s)</span><input type="number" min={5} value={p.duration} onChange={(e) => onUpd(p.id, { duration: Number(e.target.value) })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <div className="sm:col-span-4 flex flex-wrap items-center gap-1.5">
-        {!p.check && <span className="text-[11px] text-[var(--muted)] mr-1">Postes :</span>}
-        {!p.check && POSTES.map((op) => { const on = p.operators.includes(op); return <button key={op} type="button" onClick={() => onUpd(p.id, { operators: on ? p.operators.filter((x) => x !== op) : [...p.operators, op] })} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? "mode-on bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}
+        {!p.check && !p.mark && <span className="text-[11px] text-[var(--muted)] mr-1">Postes :</span>}
+        {!p.check && !p.mark && POSTES.map((op) => { const on = p.operators.includes(op); return <button key={op} type="button" onClick={() => onUpd(p.id, { operators: on ? p.operators.filter((x) => x !== op) : [...p.operators, op] })} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? "mode-on bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}
         {onDel && <button type="button" onClick={onDel} className="ml-auto px-3 py-1.5 rounded-full text-xs font-bold bg-white border border-[var(--line)] hover:bg-red-50">Supprimer</button>}
         {p.check !== undefined && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.check} onChange={(e) => onUpd(p.id, { check: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Note du Chef <span className="font-normal text-[var(--muted)]">reste ici dans EDIT, pas dans le show ni sur les postes</span></label>}
-        {!p.check && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.free} onChange={(e) => onUpd(p.id, { free: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Sans temps <span className="font-normal text-[var(--muted)]">pas de compte à rebours, donné à la main</span></label>}
+        {p.mark !== undefined && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.mark} onChange={(e) => onUpd(p.id, { mark: e.target.checked, ...(!p.time ? { time: start } : {}) })} /> 📌 Note sur la timeline <span className="font-normal text-[var(--muted)]">un repère, pas un top : rien n'est envoyé aux postes</span></label>}
+        {!p.check && !p.mark && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.free} onChange={(e) => onUpd(p.id, { free: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Sans temps <span className="font-normal text-[var(--muted)]">pas de compte à rebours, donné à la main</span></label>}
         <span className="text-[11px] text-[var(--muted)] w-full">Top {idx + 1}</span>
       </div>
     </div>
@@ -684,7 +762,7 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
           </div>
           <div className="mt-5 flex flex-wrap justify-between gap-2 items-center"><h3 className="font-extrabold">Avant le show ({pre.length})</h3><button onClick={() => setPre((l) => [...l, { id: `pre-${Date.now()}`, time: start, title: "Nouveau top", owner: "Régie", duration: 30, color: "#111827", note: "", operators: ["Régie"], free: false, noHour: false, check: false }])} className="px-3 py-2 rounded-full text-sm font-bold bg-[#111827] text-white">+ Ajouter avant le show</button></div>
           <div className="mt-2 grid gap-2">{pre.map((p, i) => row(p, i, updPre, () => setPre((l) => l.filter((x) => x.id !== p.id))))}</div>
-          <div className="mt-5 flex flex-wrap justify-between gap-2 items-center"><h3 className="font-extrabold">Tops du show ({prog.length})</h3><button onClick={() => setProg((l) => [...l, { id: `edit-${Date.now()}`, time: start, title: "Nouveau top", owner: "Régie son", duration: 90, color: "#7c3aed", note: "", operators: ["Régie"], free: false, noHour: false }])} className="px-3 py-2 rounded-full text-sm font-bold bg-[#111827] text-white">+ Ajouter un top</button></div>
+          <div className="mt-5 flex flex-wrap justify-between gap-2 items-center"><h3 className="font-extrabold">Tops du show ({prog.length})</h3><button onClick={() => setProg((l) => [...l, { id: `edit-${Date.now()}`, time: start, title: "Nouveau top", owner: "Régie son", duration: 90, color: "#7c3aed", note: "", operators: ["Régie"], free: false, noHour: false, mark: false }])} className="px-3 py-2 rounded-full text-sm font-bold bg-[#111827] text-white">+ Ajouter un top</button></div>
           <div className="mt-2 grid gap-2">{prog.map((p, i) => row(p, i, updProg, () => setProg((l) => l.filter((x) => x.id !== p.id))))}{prog.length === 0 && <p className="text-sm">Aucun top — ajoute un top.</p>}</div>
           {err && <p className="mt-3 text-xs font-semibold text-red-600">{err}</p>}
           <div className="mt-4 flex flex-wrap gap-2 justify-end"><button onClick={close} className="px-4 py-2.5 rounded-full text-sm font-bold border border-[var(--line)] bg-white">Annuler</button><button onClick={save} className="px-4 py-2.5 rounded-full text-sm font-bold bg-[var(--accent)] text-white">Enregistrer les modifications</button></div>
