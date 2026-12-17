@@ -64,4 +64,5 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **Couleurs** : chaque top et chaque note a la sienne (EDIT, ou fenêtre de la note) ; le texte passe en noir ou en blanc pour rester lisible.
 - **Clignotement des notes** (Chef et télécommande) : l'étiquette clignote lentement à T-60, vite de T-10 jusqu'à 8 s après son départ.
 - **Tous les temps en hh:mm:ss** ; dans la liste, prévu / réel / décompte sont à gauche du titre.
+- **Tops passés** : ils disparaissent des postes (le GO reste affiché 8 s, 3 s si le suivant est proche). Le Chef les garde dans sa liste.
 - **Bouton STANDBY** : tant qu'il n'est pas donné, il clignote en orange à T-2 min et en rouge à T-20 (fixe quand le Chef retient le top à T-10).

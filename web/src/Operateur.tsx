@@ -316,21 +316,6 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
           })}
         </div>
       )}
-
-      {finished.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="font-extrabold text-lg pt-2">Terminés</h3>
-          {finished.map((t) => (
-            <article key={t.id} className="bg-white rounded-xl border border-[var(--line)] p-3 sm:p-4 opacity-75">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="mono text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)]">{t.free ? fmtHM(st.fired[t.id], tz) : realHM(t)}</span>
-                <p className="font-extrabold leading-tight flex-1 min-w-[160px] [overflow-wrap:anywhere]">{t.title}</p>
-                <span className={`text-xs font-black px-3 py-1.5 rounded-full ${st.fired[t.id] ? "bg-emerald-100 text-emerald-700" : "bg-[var(--surface-2)] text-[var(--muted)]"}`}>{st.fired[t.id] ? "✅ GO" : "Passé"}</span>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
     </main>
   );
 }
