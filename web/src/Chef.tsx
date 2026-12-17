@@ -47,8 +47,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const [askReset, setAskReset] = useState(false);
   useEffect(() => { if (!askReset) return; const id = window.setTimeout(() => setAskReset(false), 4000); return () => window.clearTimeout(id); }, [askReset]);
 
-  const [askTest, setAskTest] = useState(false);
-  useEffect(() => { if (!askTest) return; const id = window.setTimeout(() => setAskTest(false), 4000); return () => window.clearTimeout(id); }, [askTest]);
 
   const run = async (action: string, args: any = {}, okText?: string) => {
     const r = await act(action, args);
@@ -78,17 +76,14 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   // GO SHOW : le même départ en vrai et en test
   const goReady = !st.started && !!nextTop;
   const goSec = st.go ? Math.max(0, Math.ceil((st.go.at - ne) / 1000)) : null;
-  // Show test : top choisi sur la timeline, « Reprendre » repart de là
+  // Top choisi sur la timeline : « Reprendre » repart de là, avec un T-10
   const [fromId, setFromId] = useState<string | null>(null);
-  const fromTop = test ? byId(fromId) : undefined;
-  useEffect(() => { if (!test) setFromId(null); }, [test]);
-  const go = () => { setFromId(null); run("goShow", fromTop ? { topId: fromTop.id } : {}); };
+  const fromTop = byId(fromId);
+  const go = () => { setFromId(null); setSelectedId(null); run("goShow"); };
+  const goFrom = (t: Top) => { setFromId(null); setSelectedId(null); run("goShow", { topId: t.id }); };
   const pickTimeline = (t: Top) => {
-    setSelectedId(t.id);
-    if (!test) return;
     if (fromId === t.id) { setFromId(null); setSelectedId(null); return; }
-    setFromId(t.id);
-    if (!st.paused) run("pause"); // le temps s'arrête, prêt à reprendre à ce top
+    setSelectedId(t.id); setFromId(t.id); // le show ne bouge pas tant qu'on n'a pas cliqué sur Reprendre
   };
   const realHM = (t: Top) => fmtHM(t.base, tz);
   const liveLabel = (t: Top) => (st.settings.showReal || test ? liveHM(t) : `TEST ${liveHM(t)}`);
@@ -97,6 +92,16 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const pre = tops.filter((t) => t.pre);
   const visible = (t: Top) => !st.fired[t.id] && !st.skipped[t.id]; // les tops passés quittent la liste
   const timed = prog.filter((t) => !t.free); // conduite minutée (timeline, durée)
+  // Barre de lecture de la timeline : avance dans le bloc du top en cours, jusqu'au prochain top
+  const nextPos = nextTop ? timed.findIndex((t) => t.id === nextTop.id) : timed.length; // -1 : le prochain est encore « avant le show »
+  const headIdx = Math.max(0, nextPos - 1);
+  const headFrac = (() => {
+    const c = timed[headIdx];
+    if (!c || !st.started || nextPos < 1) return 0;
+    if (!nextTop) return Math.min(1, Math.max(0, (ne - (st.fired[c.id] ?? ne)) / (c.duration * 1000)));
+    const gap = nextTop.base - c.base;
+    return gap > 0 ? Math.min(1, Math.max(0, 1 - (effTarget(nextTop, st, now) - ne) / gap)) : 1;
+  })();
   const freeWaiting = tops.filter((t) => isFreeWaiting(t, st) );
   const giveTop = (t: Top) => run("launch", { topId: t.id }, `Top donné : ${t.title}`);
   const totalDur = timed.reduce((a, p) => a + p.duration, 0);
@@ -206,7 +211,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </label>
             <button onClick={() => { setShowMenu(false); run("sync"); }} title="Remet tout de suite tous les téléphones et la page Chef à l'heure du serveur" className={`px-4 py-2 rounded-full text-sm font-bold border whitespace-nowrap ${syncBanner ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-[var(--line)] hover:bg-[var(--surface-2)]"}`}>{syncBanner ? "✅ Synchronisé" : "🔄 Synchronisation Serveur"}</button>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : à T-10, si un poste concerné n'a pas donné son standby, le Chef reprend la main. Décoché : les tops partent sans vérification."><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> ⏺ Standby obligatoire</label>
-              <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold border whitespace-nowrap ${test || askTest ? "bg-[#ffb020] border-[#ffb020] text-black" : "bg-white border-[var(--line)]"}`} title="Répétition : lance un top, l'heure du show saute à ce top et les suivants se recalent. En quittant, le show revient au tout début."><input type="checkbox" checked={test} onChange={() => { if (!test && Object.keys(st.fired).length > 0 && !askTest) { setAskTest(true); return; } setAskTest(false); run("testReal"); }} /> {askTest && !test ? "Show en cours : sûr ?" : "🧪 Show test"}</label>
               {goReady && <button onClick={go} title="Décompte T-10 sur tous les postes, puis le premier top part" className="go-show px-5 py-2.5 rounded-full text-base font-black bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap">▶ GO SHOW</button>}
             </div>
             <div className="ml-auto flex flex-wrap justify-end items-center gap-2 sm:gap-4">
@@ -339,16 +343,20 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-[var(--line)] shadow-sm p-4 sm:p-5">
-            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline</h2><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
-            <div className="mt-4 flex h-16 sm:h-20 rounded-xl overflow-hidden border border-[var(--line)]">
-              {timed.map((p) => (
-                <button key={p.id} onClick={() => pickTimeline(p)} title={p.title} className={`relative flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${fromId === p.id ? "ring-4 ring-inset ring-white" : !isPendingTop(p, st) ? "opacity-40" : ""}`} style={{ flexGrow: p.duration, background: p.color }}>
+          {/* TIMELINE — toujours à l'écran, la liste des tops défile derrière */}
+          <div className="sticky bottom-2 z-30 bg-white rounded-2xl border border-[var(--line)] shadow-[0_-6px_24px_rgba(17,24,39,.18)] p-3 sm:p-4">
+            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline <span className="font-normal text-xs text-[var(--muted)]">clique un top pour reprendre de là</span></h2><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
+            <div className="mt-2 flex h-16 rounded-xl overflow-x-auto overflow-y-hidden border border-[var(--line)]">
+              {timed.map((p, i) => (
+                <button key={p.id} onClick={() => pickTimeline(p)} title={p.title} className={`relative min-w-[72px] flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${fromId === p.id ? "ring-4 ring-inset ring-white" : !isPendingTop(p, st) && i !== headIdx ? "opacity-40" : ""}`} style={{ flexGrow: p.duration, background: p.color }}>
                   <span className="[overflow-wrap:anywhere] leading-tight">{p.title.split("·")[0]}</span>
+                  {i === headIdx && st.started && <>
+                    <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-white/30 pointer-events-none" style={{ width: `${headFrac * 100}%` }} />
+                    <span data-playhead aria-hidden="true" className="absolute inset-y-0 w-[5px] -ml-[2px] bg-white pointer-events-none z-10" style={{ left: `clamp(2px, ${headFrac * 100}%, calc(100% - 3px))`, boxShadow: "0 0 0 2px #111827, 0 0 10px 3px rgba(255,255,255,.9)", transition: "left .25s linear" }} />
+                  </>}
                 </button>
               ))}
             </div>
-            <div className="mt-2 flex flex-wrap gap-3 text-xs text-[var(--muted)]">{timed.map((p) => <span key={p.id} className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: p.color }} /> {p.title}</span>)}</div>
           </div>
         </section>
 
@@ -395,9 +403,9 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                 <button onClick={() => run("mode", { mode: "manuel" })} className={`px-3 py-3 rounded-xl text-sm font-bold border flex items-center justify-center gap-1.5 ${st.mode === "manuel" ? "bg-amber-400 border-amber-400 text-black" : "bg-white/10 text-white border-white/25"}`}>✋ CHEF PREND LA MAIN</button>
               </div>
               <button onClick={() => (goReady ? go() : run("next"))} disabled={chefDisabled} className={`mt-3 w-full ${goReady ? "bg-emerald-600 hover:bg-emerald-700" : "bg-[var(--accent)] hover:bg-[var(--accent-dark)]"} disabled:opacity-50 disabled:cursor-not-allowed text-white px-6 py-4 rounded-2xl text-[clamp(16px,2.5vw,20px)] font-black tracking-tight shadow-md inline-flex items-center justify-center gap-2`}>{chefLabel}</button>
-              {fromTop && <p className="mt-3 text-sm font-bold text-emerald-300 [overflow-wrap:anywhere]">Reprendre repart à {realHM(fromTop)} · {fromTop.title}</p>}
+              {fromTop && !st.go && <button onClick={() => goFrom(fromTop)} className="mt-3 w-full px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-base font-black leading-tight [overflow-wrap:anywhere]">▶ Reprendre à {realHM(fromTop)}<span className="block text-sm font-bold mt-0.5">{fromTop.title}</span></button>}
               <div className="mt-3 flex gap-2">
-                <button onClick={() => (st.paused && (fromTop || testWaiting) ? go() : run("pause"))} className={`flex-1 px-4 rounded-full text-sm font-bold py-2.5 ${fromTop ? "bg-emerald-600" : "bg-white/10"}`}>{st.paused ? "▶ Reprendre" : "⏸ Pause"}</button>
+                <button onClick={() => (st.paused && fromTop ? goFrom(fromTop) : run("pause"))} className={`flex-1 px-4 rounded-full text-sm font-bold py-2.5 bg-white/10`}>{st.paused ? "▶ Reprendre" : "⏸ Pause"}</button>
                 <button onClick={() => run("stop")} className="flex-1 px-4 bg-white/10 rounded-full text-sm font-bold py-2.5">⏹ Stop</button>
                 <button onClick={() => { if (!askReset) { setAskReset(true); return; } setAskReset(false); run("reset", {}, "Show remis au tout début."); }} title="Revenir au tout début du show" className={`flex-1 px-4 rounded-full text-sm font-bold py-2.5 ${askReset ? "bg-amber-400 text-black" : "bg-white/10"}`}>{askReset ? "Sûr ?" : "↺ Reset"}</button>
               </div>

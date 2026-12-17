@@ -110,6 +110,7 @@ try {
   if (saved && Array.isArray(saved.shows) && saved.shows.length) db = { ...db, ...saved, settings: { ...db.settings, ...(saved.settings || {}) }, rt: { ...newRuntime(), ...(saved.rt || {}) } };
   for (const s of db.shows) for (const x of s.pre || []) if (x.check === undefined) x.check = isCheck(x); // shows d'avant la check-list
   if (db.rt.hold && db.shows.some((s) => (s.pre || []).some((x) => x.check && x.id === db.rt.hold.topId))) db.rt.hold = null;
+  if (db.rt.paused && db.rt.pausedFor === 'test') { db.rt.paused = false; db.rt.pausedAt = null; db.rt.pausedFor = null; } // redémarrage pendant un show test
   delete db.settings.showDay; // ancien réglage « Jour du show » : sa case n'existe plus, il bloquait l'AUTO et l'attente à T-10
   console.log('[showsync] état rechargé depuis', DATA_FILE);
 } catch { /* premier démarrage */ }
@@ -239,9 +240,14 @@ function jumpTest(tops, t, now) {
   test.fired[t.id] = now; test.launched = { id: t.id, at: now };
 }
 /* GO SHOW : le seul départ du show, en vrai comme en test. Décompte T-10 sur tous les postes, puis le premier top part
-   quoi qu'il arrive (heure, standby, mode) et toute la conduite se cale dessus. En test, topId = top choisi sur la timeline. */
+   quoi qu'il arrive (heure, standby, mode) et toute la conduite se cale dessus. topId = top choisi sur la timeline : on repart de là. */
 const started = () => (test ? !!(test.go || test.launched) : !!(db.rt.go || db.rt.chronoStart));
+function goArm(rt, t, before) {
+  rt.checked[t.id] = true; rt.hold = null; rt.mode = 'auto'; rt.run = 'live'; rt.go = { topId: t.id }; rt.goBefore = before;
+  return { ok: true };
+}
 function goShow(now, topId) {
+  const before = test ? null : clone({ ...db.rt, goBefore: null }); // pour « Annuler »
   if (db.rt.paused) setPaused(false, now);
   const tops = buildTops();
   const rt = db.rt;
@@ -254,14 +260,27 @@ function goShow(now, topId) {
     rt.mode = 'auto';
     return { ok: true };
   }
+  if (topId) {
+    // Top choisi sur la timeline : T-10 puis la conduite repart de là, en avant comme en arrière.
+    const t = tops.find((x) => x.id === topId && !x.free);
+    if (!t) return { ok: false, msg: 'Top introuvable' };
+    for (const x of tops) {
+      if (x.free) continue;
+      if (x.index < t.index) { if (!rt.fired[x.id]) rt.skipped[x.id] = now; continue; }
+      for (const m of [rt.fired, rt.skipped, rt.done, rt.standby, rt.checked, rt.missing]) delete m[x.id];
+      rt.shift[x.id] = now + 10000 - t.base;
+    }
+    const depart = tops.find((x) => !x.free && (DEPART.test(x.title) || !x.pre));
+    rt.chronoStart = depart && t.index > depart.index ? now + 10000 - (t.base - depart.base) : null;
+    rt.launched = null;
+    return goArm(rt, t, before);
+  }
   if (started()) return { ok: false, msg: 'Le show est déjà lancé (Reset pour repartir du début)' };
   rt.skipped = {};
   const t = nextTop(tops);
   if (!t) return { ok: false, msg: 'Aucun top à lancer' };
-  rt.goBefore = { ...rt.shift };
   shiftFrom(tops, 0, now + 10000 - t.target);
-  rt.checked[t.id] = true; rt.hold = null; rt.mode = 'auto'; rt.run = 'live'; rt.go = { topId: t.id };
-  return { ok: true };
+  return goArm(rt, t, before);
 }
 function stopTest() {
   if (db.rt.paused && db.rt.pausedFor === 'test') { db.rt.paused = false; db.rt.pausedAt = null; db.rt.pausedFor = null; }
@@ -534,9 +553,8 @@ function act(action, a, from) {
     case 'stop': {
       if (test) { stopTest(); break; }
       const g = rt.go && buildTops().find((t) => t.id === rt.go.topId);
-      if (g && isPending(g)) { // Stop pendant le T-10 du GO SHOW : départ annulé, comme si on n'avait pas cliqué
-        if (rt.paused) setPaused(false, now);
-        rt.shift = rt.goBefore || {}; rt.go = null; delete rt.checked[g.id];
+      if (g && isPending(g)) { // Stop pendant le T-10 du GO SHOW : départ annulé, tout revient comme avant le clic
+        if (rt.goBefore) db.rt = { ...newRuntime(), ...rt.goBefore }; else rt.go = null;
         break;
       }
       rt.launched = null; rt.hold = null; rt.run = 'stopped';
