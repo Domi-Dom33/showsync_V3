@@ -49,3 +49,9 @@ input,select{font-family:inherit}
 .blink-orange{animation:blink-orange 1s steps(1,end) infinite;border-color:#ff7a00!important}
 @keyframes blink-red{0%,100%{background:#fff}50%{background:#ff6b6b}}
 .blink-red{animation:blink-red .6s steps(1,end) infinite;border-color:#ff2d2d!important}
+/* Chef — GO SHOW : attire l'œil tant que le show test n'est pas parti */
+@keyframes go-show{0%,100%{box-shadow:0 0 0 0 rgba(5,150,105,.6)}50%{box-shadow:0 0 0 8px rgba(5,150,105,0)}}
+.go-show{animation:go-show 1.4s infinite}
+/* Chef — cadre « Prochain top » à T-10 */
+@keyframes blink-top{0%,100%{background:#ff2d2d;color:#fff}50%{background:#fff;color:#b71120}}
+.blink-top{animation:blink-top .6s steps(1,end) infinite;border-color:#ff2d2d!important}

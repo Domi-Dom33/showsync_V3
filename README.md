@@ -43,10 +43,10 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
   « RELANCER LE TOP » repart de T-10 à T-0 puis repasse en AUTO. Les opérateurs voient « SHOW EN MANUEL ».
 - **Standby obligatoire** (case à cocher) : s'il manque un standby à T-10, le top ne part pas, le show passe en « Chef prend la main » et tout attend. Quand le Chef valide, le décompte repart de T-10, les tops suivants sont décalés d'autant et le show repasse en AUTO. Vaut aussi en Show test.
   Le Chef peut valider un standby à la main en touchant le poste.
-- **Show test** (case à cocher) : répétition. Le temps attend que le Chef lance un top ; l'heure du show saute alors à ce top (en avant ou en arrière) et les suivants se recalent aux délais réels. Reset = début du test. En quittant, le show réel revient au tout début.
+- **Show test** (case à cocher) : répétition. « ▶ GO SHOW » démarre au premier top ; le Chef peut aussi lancer le top de son choix : l'heure du show saute alors à ce top (en avant ou en arrière) et les suivants se recalent aux délais réels. Reset = début du test. En quittant, le show réel revient au tout début.
 - **Pause** fige les chronos (live et test), reprise sur le même bouton. **Stop** efface « TOP LANCÉ » (et arrête le test).
 - **Demander + de temps** (10 s → 5 min) : envoyé au Chef, qui accepte (le top et les suivants décalent) ou refuse.
-- Couleurs : jaune = test, orange = à 1 min, rouge = à 10 s. Alertes à 3 min et 1 min. Page Opérateur : clignotement orange de T-60 à T-10, rouge de T-10 au GO ; le GO se valide tout seul (AUTO ou Chef).
+- Couleurs : jaune = test, orange = à 1 min, rouge = à 10 s. Alertes à 3 min et 1 min. Page Chef : à T-10, le top concerné et le cadre « Prochain top » clignotent en rouge. Page Opérateur (seulement les postes concernés) : clignotement orange de T-60 à T-10, rouge de T-10 au GO ; le GO se valide tout seul (AUTO ou Chef).
 - **Page Opérateur** : deux boutons, STANDBY et DEMANDER DU TEMPS. Côté Chef, la ligne du poste clignote : vert 10 s pour un standby, orange jusqu'à la réponse pour une demande de temps.
 - **UTC** : Paris / Martinique / Martinique -1h / Martinique +1h — l'heure de début est lue dans ce fuseau.
 - **Synchronisation Serveur** (un clic, sans menu) : re-synchronise immédiatement tous les téléphones sur l'heure serveur. Voyants : vert = bien synchro, orange = décalage, rouge = déconnecté.
