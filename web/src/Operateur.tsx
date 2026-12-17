@@ -75,10 +75,11 @@ function Connected({ poste, leave }: { poste: string; leave: () => void }) {
           <span className="font-black text-base sm:text-lg px-3 py-1.5 rounded-full bg-white/10 border border-white/20">Poste : {poste}</span>
           <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-1 rounded-full border ${q.tone}`}><span aria-hidden="true">{q.dot}</span>Sync · {q.label}</span>
           <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-1 rounded-full border ${chefOk ? "bg-emerald-100 text-emerald-700 border-emerald-200" : "bg-red-100 text-red-700 border-red-200"}`}><span aria-hidden="true">{chefOk ? "🟢" : "🔴"}</span>{chefOk ? "Chef connecté" : "Chef déconnecté"}</span>
-          <div className="ml-auto text-right">
+          <div className="ml-auto flex items-center gap-2">
+          <div className="text-right">
             <div className="mono text-[clamp(20px,3vw,28px)] leading-none font-bold tabular-nums">{fmtClock(now, tz)}</div>
             <div className="text-[11px] text-cyan-200 font-semibold mt-0.5">Heure serveur</div>
-          </div>
+          </div></div>
         </header>
       </div>
       {!st ? (

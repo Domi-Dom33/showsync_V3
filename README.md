@@ -51,3 +51,7 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **Page Opérateur** : deux boutons, STANDBY et DEMANDER DU TEMPS. Côté Chef, la ligne du poste clignote : vert 10 s pour un standby, orange jusqu'à la réponse pour une demande de temps.
 - **UTC** : Paris / Martinique / Martinique -1h / Martinique +1h — l'heure de début est lue dans ce fuseau.
 - **Synchronisation Serveur** (un clic, sans menu) : re-synchronise immédiatement tous les téléphones sur l'heure serveur. Voyants : vert = bien synchro, orange = décalage, rouge = déconnecté.
+
+## Affichage
+- **Téléphone / iPad, page Chef** : télécommande. Décompte du prochain top fixe en haut, GO SHOW / GO TOP fixe en bas, l'état des postes et les autres boutons défilent. Aucun réglage : ils se font sur ordinateur.
+- **Toujours en sombre** (show de nuit), sur toutes les pages et tous les postes : pas de mode clair.

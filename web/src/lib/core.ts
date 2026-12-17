@@ -177,7 +177,7 @@ export function cellStyle(diff: number, test: boolean): import("react").CSSPrope
   if (test) return { background: "#ffb020", color: "#111827", borderColor: "#ffb020" };
   if (diff <= 10 && diff >= 0) return { background: "#ff2d2d", color: "#ffffff", borderColor: "#ff2d2d" };
   if (diff <= 60 && diff > 10) return { background: "#ff7a00", color: "#ffffff", borderColor: "#ff7a00" };
-  return { background: "#ffffff", color: "var(--muted)", borderColor: "var(--line)" };
+  return { background: "var(--card)", color: "var(--muted)", borderColor: "var(--line)" };
 }
 export const alertFor = (diff: number): "3min" | "1min" | null => (diff <= 180 && diff > 60 ? "3min" : diff <= 60 && diff > 10 ? "1min" : null);
 

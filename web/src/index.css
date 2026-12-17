@@ -19,6 +19,7 @@
   --accent-dark:#b71120;
   --yellow:#f5b301;
   --green:#0f9d63;
+  --card:#ffffff; --blink-o:#ffb066; --blink-r:#ff6b6b;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'Archivo',system-ui,sans-serif}
@@ -37,21 +38,59 @@ input,select{font-family:inherit}
 @keyframes test-flash{0%{background:rgba(255,176,32,.55)}100%{background:rgba(255,176,32,0)}}
 .test-flash{animation:test-flash 1.2s ease-out forwards}
 /* Chef — la carte du poste qui reçoit le top clignote (10 dernières secondes) */
-@keyframes poste-blink{0%,100%{background:#fff;color:#111827}50%{background:#ff2d2d;color:#fff}}
+@keyframes poste-blink{0%,100%{background:var(--card);color:var(--ink)}50%{background:#ff2d2d;color:#fff}}
 .poste-blink{animation:poste-blink .6s steps(1,end) infinite}
 /* Chef — un poste demande du temps (orange, jusqu'à la réponse) ou vient de donner son standby (vert, 10 s) */
-@keyframes poste-time{0%,100%{background:#fff;color:#111827}50%{background:#ffb020;color:#111827}}
+@keyframes poste-time{0%,100%{background:var(--card);color:var(--ink)}50%{background:#ffb020;color:#111827}}
 .poste-time{animation:poste-time 1s steps(1,end) infinite}
-@keyframes poste-standby{0%,100%{background:#fff;color:#111827}50%{background:#6ee7b7;color:#111827}}
+@keyframes poste-standby{0%,100%{background:var(--card);color:var(--ink)}50%{background:#6ee7b7;color:#111827}}
 .poste-standby{animation:poste-standby 1s steps(1,end) infinite}
 /* Opérateur — orange de T-60 à T-11, rouge de T-10 au GO */
-@keyframes blink-orange{0%,100%{background:#fff}50%{background:#ffb066}}
+@keyframes blink-orange{0%,100%{background:var(--card)}50%{background:var(--blink-o)}}
 .blink-orange{animation:blink-orange 1s steps(1,end) infinite;border-color:#ff7a00!important}
-@keyframes blink-red{0%,100%{background:#fff}50%{background:#ff6b6b}}
+@keyframes blink-red{0%,100%{background:var(--card)}50%{background:var(--blink-r)}}
 .blink-red{animation:blink-red .6s steps(1,end) infinite;border-color:#ff2d2d!important}
 /* Chef — GO SHOW : attire l'œil tant que le show test n'est pas parti */
 @keyframes go-show{0%,100%{box-shadow:0 0 0 0 rgba(5,150,105,.6)}50%{box-shadow:0 0 0 8px rgba(5,150,105,0)}}
 .go-show{animation:go-show 1.4s infinite}
 /* Chef — cadre « Prochain top » à T-10 */
-@keyframes blink-top{0%,100%{background:#ff2d2d;color:#fff}50%{background:#fff;color:#b71120}}
+@keyframes blink-top{0%,100%{background:#ff2d2d;color:#fff}50%{background:var(--card);color:#ff5a5a}}
 .blink-top{animation:blink-top .6s steps(1,end) infinite;border-color:#ff2d2d!important}
+
+/* ===================== MODE SOMBRE ===================== */
+.dark{--bg:#0a0d12;--surface:#151a22;--surface-2:#1e2530;--line:#2f3846;--ink:#e3e8ef;--muted:#96a1b2;--card:#151a22;--blink-o:#9a4a08;--blink-r:#b91c1c;color-scheme:dark}
+.dark .bg-white{background-color:var(--card)}
+.dark .bg-white\/95{background-color:rgba(17,21,28,.96)}
+.dark .hover\:bg-white:hover{background-color:#2a3342}
+.dark .bg-\[\#111827\]{background-color:#222b39}
+.dark .border-\[\#111827\]{border-color:#3a4557}
+.dark .text-\[\#111827\]{color:var(--ink)}
+.dark .shadow-sm,.dark .shadow-lg,.dark .shadow-xl{box-shadow:0 2px 14px rgba(0,0,0,.5)}
+.dark .hover\:bg-red-50:hover{background-color:rgba(239,68,68,.25)}
+.dark .bg-red-50\/80{background-color:rgba(239,68,68,.14)}
+/* bouton AUTO actif : doit rester bien distinct de l'autre */
+.dark .mode-on{background-color:#dbe2ec;color:#111827;border-color:#dbe2ec}
+.dark .text-\[var\(--accent\)\]{color:#ff6b74}
+.dark .bg-red-50{background-color:rgba(239,68,68,0.12)} .dark .bg-red-100{background-color:rgba(239,68,68,0.2)}
+.dark .text-red-600,.dark .text-red-700,.dark .text-red-800,.dark .text-red-900{color:#fca5a5}
+.dark .border-red-200,.dark .border-red-300,.dark .border-red-400{border-color:rgba(239,68,68,0.5)}
+.dark .bg-emerald-50{background-color:rgba(16,185,129,0.12)} .dark .bg-emerald-100{background-color:rgba(16,185,129,0.2)}
+.dark .text-emerald-600,.dark .text-emerald-700,.dark .text-emerald-800,.dark .text-emerald-900{color:#6ee7b7}
+.dark .border-emerald-200,.dark .border-emerald-300,.dark .border-emerald-400{border-color:rgba(16,185,129,0.5)}
+.dark .bg-amber-50{background-color:rgba(245,158,11,0.12)} .dark .bg-amber-100{background-color:rgba(245,158,11,0.2)}
+.dark .text-amber-600,.dark .text-amber-700,.dark .text-amber-800,.dark .text-amber-900{color:#fcd34d}
+.dark .border-amber-200,.dark .border-amber-300,.dark .border-amber-400{border-color:rgba(245,158,11,0.5)}
+.dark .bg-orange-50{background-color:rgba(249,115,22,0.12)} .dark .bg-orange-100{background-color:rgba(249,115,22,0.2)}
+.dark .text-orange-600,.dark .text-orange-700,.dark .text-orange-800,.dark .text-orange-900{color:#fdba74}
+.dark .border-orange-200,.dark .border-orange-300,.dark .border-orange-400{border-color:rgba(249,115,22,0.5)}
+.dark .bg-yellow-50{background-color:rgba(234,179,8,0.12)} .dark .bg-yellow-100{background-color:rgba(234,179,8,0.2)}
+.dark .text-yellow-600,.dark .text-yellow-700,.dark .text-yellow-800,.dark .text-yellow-900{color:#fde047}
+.dark .border-yellow-200,.dark .border-yellow-300,.dark .border-yellow-400{border-color:rgba(234,179,8,0.5)}
+.dark .bg-violet-50{background-color:rgba(139,92,246,0.12)} .dark .bg-violet-100{background-color:rgba(139,92,246,0.2)}
+.dark .text-violet-600,.dark .text-violet-700,.dark .text-violet-800,.dark .text-violet-900{color:#c4b5fd}
+.dark .border-violet-200,.dark .border-violet-300,.dark .border-violet-400{border-color:rgba(139,92,246,0.5)}
+.dark .bg-amber-400{border-color:#fbbf24}
+/* Télécommande : gros bouton GO */
+.big-go>button{padding-top:1.35rem;padding-bottom:1.35rem;font-size:clamp(22px,6vw,34px)}
+/* iPad : boutons et postes plus gros */
+@media (min-width:700px) and (min-height:700px){.remote{zoom:1.2}}
