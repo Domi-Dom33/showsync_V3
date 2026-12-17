@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, Square, Clock3, Radio, Plus, Trash2, Maximize, Volume2, AlertTriangle, Download, Upload, RotateCcw } from "lucide-react";
 import {
   useShowSync, ShowState, Top, Mark, POSTES, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
-  fmtCountdown, fmtHMSS, fmtChrono, fmtHM, fmtClock, cellStyle, QUALITY_UI, posteQuality,
+  fmtCountdown, fmtHMSS, fmtChrono, fmtHM, fmtPlan, fmtDur, fmtClock, cellStyle, QUALITY_UI, posteQuality,
 } from "./lib/core";
 
 type Msg = { kind: "ok" | "err"; text: string } | null;
@@ -98,7 +98,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
     if (fromId === t.id) { setFromId(null); setSelectedId(null); return; }
     setSelectedId(t.id); setFromId(t.id); // le show ne bouge pas tant qu'on n'a pas cliqué sur Reprendre
   };
-  const realHM = (t: Top) => fmtHM(t.base, tz);
+  const realHM = (t: Top) => fmtPlan(t.base, tz);
   const liveLabel = (t: Top) => (st.settings.showReal || test ? liveHM(t) : `TEST ${liveHM(t)}`);
   const displayStart = st.show.start;
   const prog = tops.filter((t) => !t.pre);
@@ -153,7 +153,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const marks = st.marks || [];
   const showPos = !st.started ? -Infinity : drag !== null ? drag : timed[headIdx] ? timed[headIdx].offset + headFrac * (segEnd(headIdx) - timed[headIdx].offset) : -Infinity;
   const [noteEdit, setNoteEdit] = useState<{ id?: string; time: string; title: string } | null>(null);
-  const planHM = (offset: number) => fmtHM(st.show.startMs + offset * 1000, tz);
+  const planHM = (offset: number) => fmtPlan(st.show.startMs + offset * 1000, tz);
   const flags = (i: number, onTap: (m: Mark) => void) => marks.map((m, k) => {
     const from = timed[i].offset, to = segEnd(i);
     if (!((m.offset >= from || i === 0) && (m.offset < to || i === timed.length - 1))) return null;
@@ -522,7 +522,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                     <span className="w-2.5 h-10 rounded-full shrink-0" style={{ background: p.color }} />
                     <div className="min-w-[150px] flex-1">
                       <p className="font-bold leading-tight [overflow-wrap:anywhere]">{p.title} {p.custom && <span className="text-[11px] bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full ml-1">ajouté</span>}{p.free && <span className="text-[11px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full ml-1">sans temps</span>}{statusBadge(p)}</p>
-                      <p className="text-xs text-[var(--muted)]">{p.owner}{p.note ? ` · ${p.note}` : ""} · {p.operators.join(", ")}{p.free ? "" : ` · ${Math.round(p.duration)} s`}</p>
+                      <p className="text-xs text-[var(--muted)]">{p.owner}{p.note ? ` · ${p.note}` : ""} · {p.operators.join(", ")}{p.free ? "" : ` · ${fmtDur(p.duration)}`}</p>
                       <div className="mt-1">{delayBadge(p.id)}</div>
                     </div>
                     {p.free ? (!p.noHour && <span className="text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)]">vers <span className="mono">{realHM(p)}</span></span>) : <div className="flex items-center gap-2 sm:gap-3">
@@ -607,7 +607,7 @@ function NoteModal({ init, run, close }: { init: { id?: string; time: string; ti
         <h2 className="text-lg font-extrabold">📌 {init.id ? "Modifier la note" : "Nouvelle note"}</h2>
         <p className="text-xs text-[var(--muted)] mt-1">Un repère pour toi sur la timeline : pas un top, rien n'est envoyé aux postes.</p>
         <div className="mt-4 flex gap-2">
-          <label className="w-[130px] shrink-0"><span className="text-xs text-[var(--muted)]">Heure prévue</span><input type="time" required value={time} onChange={(e) => setTime(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
+          <label className="w-[160px] shrink-0"><span className="text-xs text-[var(--muted)]">Heure prévue</span><input type="time" step={1} required value={time} onChange={(e) => setTime(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
           <label className="flex-1 min-w-0"><span className="text-xs text-[var(--muted)]">Texte</span><input autoFocus required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex. Fin du concert" className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
         </div>
         {err && <p className="mt-2 text-sm font-bold text-red-600">{err}</p>}
@@ -624,7 +624,7 @@ function NoteModal({ init, run, close }: { init: { id?: string; time: string; ti
 /* ----------------------- Télécommande : fenêtre de détail d'un top ----------------------- */
 function TopInfo({ t, st, isNext, remaining, plan, live, close }: { t: Top; st: ShowState; isNext: boolean; remaining: string; plan: string; live: string; close: () => void }) {
   const fired = st.fired[t.id], skipped = st.skipped[t.id];
-  const dur = t.duration >= 60 ? `${Math.floor(t.duration / 60)} min${t.duration % 60 ? ` ${t.duration % 60} s` : ""}` : `${t.duration} s`;
+  const dur = fmtDur(t.duration);
   const line = (k: string, v: React.ReactNode) => <div className="flex gap-3 py-2.5 border-b border-[var(--line)]"><dt className="w-28 shrink-0 text-sm text-[var(--muted)]">{k}</dt><dd className="flex-1 min-w-0 text-base font-bold [overflow-wrap:anywhere]">{v}</dd></div>;
   return (
     <div onClick={close} className="fixed inset-0 z-50 bg-black/70 grid place-items-center p-3">
@@ -714,7 +714,7 @@ type DraftTop = { id: string; time: string; title: string; owner: string; durati
 function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
   const s = st.showDef || {};
   const toDraft = (list: any[], isPre: boolean): DraftTop[] => (list || []).map((p: any) => {
-    return { id: p.id, time: p.noHour ? "" : fmtHM(st.show.startMs + p.offset * 1000, st.tz), check: p.check, mark: isPre ? undefined : !!p.mark, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
+    return { id: p.id, time: p.noHour ? "" : fmtClock(st.show.startMs + p.offset * 1000, st.tz), check: p.check, mark: isPre ? undefined : !!p.mark, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
   });
   const [name, setName] = useState<string>(s.name || "");
   const [dateLabel, setDateLabel] = useState<string>(s.dateLabel || "");
@@ -731,11 +731,16 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
     if (r.ok) close(); else setErr(r.msg || "Enregistrement refusé");
   };
   const row = (p: DraftTop, idx: number, onUpd: (id: string, patch: Partial<DraftTop>) => void, onDel: (() => void) | null) => (
-    <div key={p.id} className="grid gap-2 sm:grid-cols-[100px_1fr_140px_80px] items-end rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
-      <label className="block"><span className="text-xs text-[var(--muted)]">{p.check ? "Heure (facultatif)" : p.free ? "Vers (facultatif)" : "Heure"}</span><input type="time" value={p.time} onChange={(e) => onUpd(p.id, { time: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
+    <div key={p.id} className="grid gap-2 sm:grid-cols-[150px_1fr_130px_150px] items-end rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
+      <label className="block"><span className="text-xs text-[var(--muted)]">{p.check ? "Heure (facultatif)" : p.free ? "Vers (facultatif)" : "Heure"}</span><input type="time" step={1} value={p.time} onChange={(e) => onUpd(p.id, { time: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <label className="block min-w-0"><span className="text-xs text-[var(--muted)]">Top</span><input value={p.title} onChange={(e) => onUpd(p.id, { title: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <label className="block"><span className="text-xs text-[var(--muted)]">Responsable</span><input value={p.owner} onChange={(e) => onUpd(p.id, { owner: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
-      <label className="block"><span className="text-xs text-[var(--muted)]">Durée (s)</span><input type="number" min={5} value={p.duration} onChange={(e) => onUpd(p.id, { duration: Number(e.target.value) })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
+      <div className="block"><span className="text-xs text-[var(--muted)]">Durée</span>
+        <div className="mt-1 flex items-center gap-1 text-xs text-[var(--muted)]">
+          <input type="number" min={0} aria-label="Durée, minutes" value={Math.floor((p.duration || 0) / 60)} onChange={(e) => onUpd(p.id, { duration: Math.max(0, Math.floor(Number(e.target.value) || 0)) * 60 + (p.duration || 0) % 60 })} className="w-full min-w-0 px-2 py-2 rounded-lg border border-[var(--line)] bg-white text-base text-[var(--ink)]" />min
+          <input type="number" min={0} max={59} aria-label="Durée, secondes" value={(p.duration || 0) % 60} onChange={(e) => onUpd(p.id, { duration: Math.floor((p.duration || 0) / 60) * 60 + Math.min(59, Math.max(0, Math.floor(Number(e.target.value) || 0))) })} className="w-full min-w-0 px-2 py-2 rounded-lg border border-[var(--line)] bg-white text-base text-[var(--ink)]" />s
+        </div>
+      </div>
       <div className="sm:col-span-4 flex flex-wrap items-center gap-1.5">
         {!p.check && !p.mark && <span className="text-[11px] text-[var(--muted)] mr-1">Postes :</span>}
         {!p.check && !p.mark && POSTES.map((op) => { const on = p.operators.includes(op); return <button key={op} type="button" onClick={() => onUpd(p.id, { operators: on ? p.operators.filter((x) => x !== op) : [...p.operators, op] })} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? "mode-on bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}
@@ -750,7 +755,7 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 py-6">
       <div className="min-h-full flex items-center justify-center px-3">
-        <div className="w-full max-w-[820px] bg-white rounded-2xl border border-[var(--line)] shadow-xl p-4 sm:p-5">
+        <div className="w-full max-w-[920px] bg-white rounded-2xl border border-[var(--line)] shadow-xl p-4 sm:p-5">
           <div className="flex flex-wrap justify-between gap-2 items-center"><h2 className="text-lg font-extrabold">✏️ Modifier le show — {st.show.name}</h2><button onClick={close} className="px-3 py-1.5 rounded-full text-sm font-bold border border-[var(--line)]">Fermer</button></div>
           <p className="text-xs text-[var(--muted)] mt-1">Sans téléchargement : l’enregistrement met à jour le serveur, donc Chef et Opérateurs immédiatement.</p>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">

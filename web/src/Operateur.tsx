@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import {
   useShowSync, ShowState, Top, POSTES, DELAY_OPTIONS, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
-  fmtCountdown, fmtHMSS, fmtNegative, fmtHM, fmtClock, cellStyle, alertFor, QUALITY_UI, lsGet, lsSet,
+  fmtCountdown, fmtHMSS, fmtNegative, fmtHM, fmtPlan, fmtClock, cellStyle, alertFor, QUALITY_UI, lsGet, lsSet,
 } from "./lib/core";
 
 /* ======================================================================
@@ -143,7 +143,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const ne = nowEff(st, now);
   const d = (t: Top) => diffSec(t, st, now);
   const liveHM = (t: Top) => fmtHM(test ? t.base : effTarget(t, st, now), tz);
-  const realHM = (t: Top) => fmtHM(t.base, tz);
+  const realHM = (t: Top) => fmtPlan(t.base, tz);
   // Ce qui est en cours (pour tous les postes) et FIN OK (postes concernés, à partir d'1 min avant la fin prévue)
   const cur = st.go ? null : st.current;
   const elapsed = cur ? Math.max(0, Math.floor((ne - cur.at) / 1000)) : 0;

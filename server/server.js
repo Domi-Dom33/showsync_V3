@@ -58,6 +58,8 @@ function zonedToMs(dateStr, hm, tz) {
   return ms;
 }
 function todayIn(tz, ms = Date.now()) { const p = tzParts(ms, tz); return `${p.year}-${p.month}-${p.day}`; }
+// Heure d'un top ou d'une note : HH:MM ou HH:MM:SS
+const validTime = (s) => typeof s === 'string' && /^\d{1,2}:\d{2}(:\d{2})?$/.test(s);
 const validHM = (s) => typeof s === 'string' && /^\d{1,2}:\d{2}$/.test(s);
 const validDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -83,7 +85,7 @@ function normTop(x, i, prefix, isPre) {
     offset: Number.isFinite(+x.offset) ? Math.round(+x.offset) : i * 90,
     title: String(x.title || `${isPre ? 'Pré' : 'Top'} ${i + 1}`).slice(0, 120),
     owner,
-    duration: Math.max(5, Math.round(+x.duration || (isPre ? 30 : 90))),
+    duration: Math.max(1, Math.round(+x.duration || (isPre ? 30 : 90))),
     color: /^#[0-9a-fA-F]{3,8}$/.test(x.color || '') ? x.color : (isPre ? '#111827' : '#7c3aed'),
     note: String(x.note || '').slice(0, 120),
     operators: cleanOps(x.operators, owner),
@@ -501,9 +503,9 @@ setInterval(() => { const t = Date.now(); for (const c of sse) { sendTo(c, 'ping
 
 /* ---------------- Import / édition de show ---------------- */
 function offsetFromHM(hm, startHM) {
-  const [h, m] = hm.split(':').map(Number);
+  const [h, m, sec = 0] = hm.split(':').map(Number);
   const [sh, sm] = startHM.split(':').map(Number);
-  let off = (h * 60 + m - (sh * 60 + sm)) * 60;
+  let off = (h * 60 + m - (sh * 60 + sm)) * 60 + sec;
   if (off < -12 * 3600) off += 24 * 3600; // passage de minuit
   if (off > 12 * 3600) off -= 24 * 3600;
   return off;
@@ -513,9 +515,9 @@ function checkOffset(hm, startHM) { const off = ((offsetFromHM(hm, startHM) % 86
 function importShow(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('JSON de show invalide');
   const start = validHM(raw.start) ? raw.start : '20:00';
-  const toOff = (x, i) => (Number.isFinite(+x.offset) && x.offset !== '' && x.offset != null ? +x.offset : validHM(x.time) ? offsetFromHM(x.time, start) : i * 90);
+  const toOff = (x, i) => (Number.isFinite(+x.offset) && x.offset !== '' && x.offset != null ? +x.offset : validTime(x.time) ? offsetFromHM(x.time, start) : i * 90);
   const progIn = raw.prog || raw.tops || raw.show || [];
-  const hasTime = (x) => (Number.isFinite(+x.offset) && x.offset !== '' && x.offset != null) || validHM(x.time);
+  const hasTime = (x) => (Number.isFinite(+x.offset) && x.offset !== '' && x.offset != null) || validTime(x.time);
   let prev = 0; // un top sans temps ni heure garde sa place : juste après le top précédent
   const progOff = (x, i) => { prev = x.free && !hasTime(x) ? prev : toOff(x, i); return prev; };
   const prog = (Array.isArray(progIn) ? progIn : []).map((x, i) => normTop({ ...x, id: x.id ? `imp-${x.id}` : undefined, noHour: x.noHour || !hasTime(x), offset: progOff(x, i) }, i, 'imp', false));
@@ -536,14 +538,14 @@ function editShow(d) {
   if (typeof d.date === 'string') s.date = validDate(d.date) ? d.date : '';
   s.start = start;
   // Top sans temps et sans heure : il garde sa place, juste après le top précédent de la liste.
-  const placer = (first) => { let prev = first; return (p, dflt) => { prev = validHM(p.time) ? (p.check ? checkOffset : offsetFromHM)(p.time, start) : p.free || p.check || p.mark ? prev : dflt; return prev; }; };
+  const placer = (first) => { let prev = first; return (p, dflt) => { prev = validTime(p.time) ? (p.check ? checkOffset : offsetFromHM)(p.time, start) : p.free || p.check || p.mark ? prev : dflt; return prev; }; };
   if (Array.isArray(d.prog)) {
     const place = placer(0);
-    s.prog = d.prog.map((p, i) => normTop({ ...p, offset: place(p, i * 90), noHour: !validHM(p.time), note: p.note ?? p.title, operators: p.operators && p.operators.length ? p.operators : opsForOwner(p.owner) }, i, 'edit', false)).sort((a, b) => a.offset - b.offset);
+    s.prog = d.prog.map((p, i) => normTop({ ...p, offset: place(p, i * 90), noHour: !validTime(p.time), note: p.note ?? p.title, operators: p.operators && p.operators.length ? p.operators : opsForOwner(p.owner) }, i, 'edit', false)).sort((a, b) => a.offset - b.offset);
   }
   if (Array.isArray(d.pre)) {
     const place = placer(-900);
-    s.pre = d.pre.map((p, i) => normTop({ ...p, offset: place(p, +p.offset || 0), noHour: !validHM(p.time) }, i, 'edit-pre', true));
+    s.pre = d.pre.map((p, i) => normTop({ ...p, offset: place(p, +p.offset || 0), noHour: !validTime(p.time) }, i, 'edit-pre', true));
   }
   if (d.zone && ZONES[d.zone]) db.zone = d.zone;
   // Un top passé « sans temps » redevient disponible et ne retient plus le show à T-10.
@@ -653,7 +655,7 @@ function act(action, a, from) {
     }
     case 'editShow': editShow(a); break;
     case 'addTop': {
-      const free = !!a.free, hasHour = validHM(a.time);
+      const free = !!a.free, hasHour = validTime(a.time);
       if (!String(a.title || '').trim() || (!free && !hasHour)) return { ok: false, msg: free ? 'Titre obligatoire' : 'Heure et titre obligatoires' };
       const s = cur();
       const last = s.prog.reduce((m, x) => Math.max(m, x.offset), 0); // sans heure : en fin de programme
@@ -664,7 +666,7 @@ function act(action, a, from) {
     case 'addCheck': {
       const title = String(a.title || '').trim();
       if (!title) return { ok: false, msg: 'Écris ce qu’il faut vérifier.' };
-      const s = cur(), hasHour = validHM(a.time);
+      const s = cur(), hasHour = validTime(a.time);
       s.pre = [...(s.pre || []), normTop({ title, owner: 'Chef', check: true, noHour: !hasHour, offset: hasHour ? checkOffset(a.time, s.start) : -900 }, (s.pre || []).length, 'check', true)];
       break;
     }
@@ -676,7 +678,7 @@ function act(action, a, from) {
     }
     case 'saveMark': { // ajoute une note, ou modifie celle dont on donne l'id
       const title = String(a.title || '').trim().slice(0, 120);
-      if (!title || !validHM(a.time)) return { ok: false, msg: 'Heure et texte obligatoires' };
+      if (!title || !validTime(a.time)) return { ok: false, msg: 'Heure et texte obligatoires' };
       const s = cur(), offset = offsetFromHM(a.time, s.start), m = a.id && s.prog.find((p) => p.mark && p.id === a.id);
       if (a.id && !m) return { ok: false, msg: 'Note introuvable' };
       if (m) { m.title = title; m.offset = offset; } else s.prog.push(normTop({ title, owner: 'Chef', mark: true, offset }, s.prog.length, 'note', false));
