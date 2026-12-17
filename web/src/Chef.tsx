@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, Square, Clock3, Radio, Plus, Trash2, Maximize, Volume2, AlertTriangle, Download, Upload, RotateCcw } from "lucide-react";
+import { FullscreenButton } from "./Fullscreen";
 import {
   useShowSync, ShowState, Top, POSTES, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
   fmtCountdown, fmtHMSS, fmtChrono, fmtHM, fmtPlan, fmtDur, fmtClock, cellStyle, QUALITY_UI, posteQuality, COLORS, NOTE_COLOR, hex6, inkOn,
@@ -103,7 +104,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const displayStart = st.show.start;
   const prog = tops.filter((t) => !t.pre);
   const pre = tops.filter((t) => t.pre);
-  const visible = (t: Top) => !st.fired[t.id] && !st.skipped[t.id]; // les tops passés quittent la liste
   const timed = prog.filter((t) => !t.free && !t.mark); // conduite minutée (timeline, durée)
   // Barre de lecture de la timeline : avance dans le bloc du top en cours, jusqu'au prochain top
   const seq = tops.filter((t) => !t.free); // tout ce qui part à l'heure, notes comprises
@@ -231,6 +231,23 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   // FIN OK : attendu des postes du top en cours, à partir d'1 min avant sa fin prévue
   const cur = st.current;
   const deadNow = !!cur?.deadAt && !st.go && ne >= cur.deadAt;
+  // Ligne « en cours » : le top actuel, sauf pendant un temps mort ou une fois le dernier terminé
+  const nowId = cur && !st.go && !deadNow && !(st.nextIndex === null && ne >= cur.endAt && cur.need.every((op) => cur.fin[op])) ? cur.topId : null;
+  // La liste suit toute seule ce qui se passe, sauf si le Chef vient de la faire défiler lui-même
+  const lastScroll = useRef(0);
+  useEffect(() => {
+    const f = () => { lastScroll.current = Date.now(); };
+    window.addEventListener("wheel", f, { passive: true }); window.addEventListener("touchmove", f, { passive: true }); window.addEventListener("keydown", f);
+    return () => { window.removeEventListener("wheel", f); window.removeEventListener("touchmove", f); window.removeEventListener("keydown", f); };
+  }, []);
+  const followKey = `${nowId}|${deadNow}|${nextTop?.id}`;
+  useEffect(() => {
+    if (!st.started || Date.now() - lastScroll.current < 10000) return;
+    const el = document.querySelector("[data-now]") || (nextTop && document.querySelector(`[data-row="${CSS.escape(nextTop.id)}"]`));
+    const tl = document.querySelector("[data-timeline]"); if (!el || !tl) return;
+    const a = el.getBoundingClientRect(), top = (hdrRef.current?.getBoundingClientRect().bottom ?? 0) + 8, bottom = tl.getBoundingClientRect().top - 70;
+    if (a.top < top || a.bottom > bottom) window.scrollBy({ top: a.top - top - Math.max(0, (bottom - top) / 3), behavior: "smooth" });
+  }, [followKey, st.started]);
   const finMissing = cur ? cur.need.filter((op) => !cur.fin[op]) : [];
   const finOpen = !!cur && !st.go && cur.endAt - ne <= 60000;
   const finWait = (op: string) => finOpen && finMissing.includes(op);
@@ -265,13 +282,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
     if (p) return <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">⏳ {p.poste} demande +{p.label}</span>;
     const a = [...list].reverse().find((x) => x.status === "accepted");
     if (a) return <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">✅ +{a.label} accepté</span>;
-    return null;
-  };
-  const statusBadge = (t: Top) => {
-    if (st.fired[t.id]) {
-      return <span className="text-[11px] px-1.5 py-0.5 rounded-full ml-1 bg-emerald-100 text-emerald-700">✅ GO</span>;
-    }
-    if (st.skipped[t.id]) return <span className="text-[11px] bg-[var(--surface-2)] text-[var(--muted)] px-1.5 py-0.5 rounded-full ml-1">passé</span>;
     return null;
   };
 
@@ -373,6 +383,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
         <div className="flex items-center justify-between gap-2 text-xs font-bold">
           <span className="mono text-base">{fmtClock(now, tz)}</span>
           <span className={quality === "ok" ? "text-emerald-600" : quality === "warn" ? "text-amber-600" : "text-red-600"}>{qUi.dot} {quality === "bad" ? "Serveur injoignable" : qUi.label}{st.paused ? " · ⏸ Pause" : ""}</span>
+          <FullscreenButton />
         </div>
         <div data-next className={`mt-2 rounded-xl px-4 py-2.5 border text-center ${blinkId ? "blink-top" : ""} ${!nextTop || ((nextDiff > 60 || !st.started) && !test) ? "bg-[#111827] text-white border-[#111827]" : ""}`} style={nextTop && ((nextDiff <= 60 && st.started) || test) ? cellStyle(Math.max(0, nextDiff), test) : undefined}>
           <p className="text-[11px] font-black tracking-widest uppercase leading-none opacity-80">Prochain top</p>
@@ -527,7 +538,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 empty:hidden">
-            {pre.filter(visible).map((p) => {
+            {pre.map((p) => {
               const diff = d(p); const active = selectedId === p.id; const isNext = nextTop?.id === p.id;
               return (
                 <div key={p.id} onClick={() => setSelectedId(p.id)} className={`text-left bg-white rounded-xl border p-3.5 shadow-sm cursor-pointer hover:border-[var(--accent)] ${blinkId === p.id ? "blink-red" : ""} ${active || isNext ? "border-[var(--accent)] ring-2 ring-red-100" : "border-[var(--line)]"}`}>
@@ -547,29 +558,38 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
 
           <div className="bg-white rounded-2xl border border-[var(--line)] shadow-sm overflow-hidden">
             <div className="p-4 sm:p-5 pb-3 flex flex-wrap justify-between gap-2 items-center">
-              <div><h2 className="text-lg sm:text-xl font-extrabold">Programme du show</h2><p className="text-xs text-[var(--muted)] mt-0.5">Heure prévue en gris, heure {st.settings.showReal ? "réelle (avec décalages)" : "test"} en couleur. Les tops passés disparaissent de la liste.</p></div>
+              <div><h2 className="text-lg sm:text-xl font-extrabold">Programme du show</h2><p className="text-xs text-[var(--muted)] mt-0.5">Heure prévue en gris, heure {st.settings.showReal ? "réelle (avec décalages)" : "test"} en couleur. La colonne de gauche montre où on en est.</p></div>
               <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--line)]">{timed.length} tops{marks.length ? ` + ${marks.length} note${marks.length > 1 ? "s" : ""}` : ""}{prog.some((t) => t.free) ? ` + ${prog.filter((t) => t.free).length} sans temps` : ""} · {Math.round(totalDur / 60)} min</span>
             </div>
             <div className="divide-y divide-[var(--line)]">
-              {prog.filter(visible).length === 0 && <p className="px-5 py-6 text-sm text-[var(--muted)]">Tous les tops sont passés. Reset pour revenir au début.</p>}
-              {prog.filter(visible).map((p) => {
+              {prog.map((p) => {
                 // Temps mort affiché à l'heure où il commence, avant la première ligne qui tombe dedans ou après
-                const shown = prog.filter(visible).filter((x) => !x.free), at = shown.indexOf(p);
+                const shown = prog.filter((x) => !x.free), at = shown.indexOf(p);
                 const hole = p.free ? undefined : segs.find((x) => x.dead && x.from <= p.offset && p.offset <= x.to && (at <= 0 || shown[at - 1].offset < x.from));
                 const diff = d(p); const active = selectedId === p.id; const isNext = nextTop?.id === p.id; const pend = isPendingTop(p, st);
+                const isNow = nowId === p.id, inHole = !!hole && deadNow && hole.t.id === cur!.topId;
                 return (
                   <React.Fragment key={p.id}>
-                  {hole && <div data-hole className="dead-time px-4 sm:px-5 py-2 flex items-center gap-2 text-xs font-bold text-[var(--muted)]"><span className="mono">{planHM(hole.from)} → {planHM(hole.to)}</span> Temps mort · {fmtDur(hole.to - hole.from)}</div>}
-                  <div onClick={() => setSelectedId(p.id)} className={`px-4 sm:px-5 py-3.5 flex flex-wrap items-center gap-3 cursor-pointer ${active || isNext ? "bg-red-50/80 border-l-4 border-l-[var(--accent)]" : ""} ${!pend ? "opacity-70" : ""} ${blinkId === p.id ? "blink-red" : ""}`}>
+                  {hole && <div data-hole data-now={inHole || undefined} className={`dead-time px-4 sm:px-5 py-2 flex items-center gap-3 text-xs font-bold ${inHole ? "border-l-4 border-l-amber-400 bg-amber-50 text-amber-800 py-3" : "text-[var(--muted)]"}`}><span className="w-[104px] shrink-0">{inHole ? <>▶ ON EST LÀ<span className="block mono text-sm">{fmtHMSS(Math.max(0, Math.floor((ne - cur!.deadAt!) / 1000)))}</span></> : hole.to <= showPos ? "✅ passé" : ""}</span><span className="mono">{planHM(hole.from)} → {planHM(hole.to)}</span> Temps mort · {fmtDur(hole.to - hole.from)}</div>}
+                  <div data-row={p.id} data-now={isNow || undefined} onClick={() => setSelectedId(p.id)} className={`px-4 sm:px-5 py-3.5 flex flex-wrap items-center gap-3 cursor-pointer ${isNow ? "bg-emerald-50 border-l-4 border-l-emerald-500" : active || isNext ? "bg-red-50/80 border-l-4 border-l-[var(--accent)]" : ""} ${!pend && !isNow ? "opacity-50" : ""} ${blinkId === p.id ? "blink-red" : ""}`}>
+                    {/* Où on en est */}
+                    <span data-etat className="w-[104px] shrink-0 text-xs font-black leading-tight">
+                      {isNow ? <span className="text-emerald-700">▶ EN COURS<span className="block mono text-sm">{fmtHMSS(Math.max(0, Math.floor((ne - cur!.at) / 1000)))}</span>{finOpen && finMissing.length > 0 && <span className="block text-amber-800">🏁 fin attendue</span>}</span>
+                        : st.fired[p.id] ? <span className="text-emerald-700">✅ FAIT<span className="block mono font-bold text-[var(--muted)]">{fmtClock(st.fired[p.id], tz)}</span></span>
+                        : st.skipped[p.id] ? <span className="text-[var(--muted)]">⏭ SAUTÉ</span>
+                        : isNext ? <span className="inline-block px-2 py-1 rounded-full bg-[var(--accent)] text-white">PROCHAIN</span>
+                        : p.free ? <span className="text-[var(--muted)]">au signal</span>
+                        : <span className="font-bold text-[var(--muted)]">à venir</span>}
+                    </span>
                     <span className="w-2.5 h-10 rounded-full shrink-0 border border-white/25" style={{ background: p.color }} />
                     <div className="min-w-[150px] flex-1">
-                      <p className="font-bold leading-tight [overflow-wrap:anywhere]">{p.title} {p.custom && <span className="text-[11px] bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full ml-1">ajouté</span>}{p.mark && <span className="text-[11px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full ml-1">📌 note</span>}{p.free && <span className="text-[11px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full ml-1">sans temps</span>}{statusBadge(p)}</p>
+                      <p className="font-bold leading-tight [overflow-wrap:anywhere]">{p.title} {p.custom && <span className="text-[11px] bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full ml-1">ajouté</span>}{p.mark && <span className="text-[11px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full ml-1">📌 note</span>}{p.free && <span className="text-[11px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full ml-1">sans temps</span>}</p>
                       <p className="text-xs text-[var(--muted)]">{p.owner}{p.note ? ` · ${p.note}` : ""} · {p.operators.join(", ") || "aucun poste"}{p.free || p.mark ? "" : ` · ${fmtDur(p.duration)}`}</p>
                       <div className="mt-1">{delayBadge(p.id)}</div>
                     </div>
                     {p.free ? (!p.noHour && <span className="text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)]">vers <span className="mono">{realHM(p)}</span></span>) : <div className="flex items-center gap-2 sm:gap-3">
                       <span className="mono text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)]">{realHM(p)}</span>
-                      <span className="mono text-sm font-bold px-2 py-1 rounded border" style={cellStyle(diff, test)}>{liveLabel(p)}</span>
+                      <span className="mono text-sm font-bold px-2 py-1 rounded border" style={pend ? cellStyle(diff, test) : { borderColor: "var(--line)", color: "var(--muted)" }}>{st.fired[p.id] ? fmtHM(st.fired[p.id], tz) : pend ? liveLabel(p) : "—"}</span>
                       <span className={`mono text-sm font-bold min-w-[72px] text-center ${diff <= 10 && diff >= 0 ? "text-[var(--accent)]" : ""}`}>{pend ? (isHeld(p, st) ? "T-10" : fmtCountdown(diff)) : "—"}</span>
                     </div>}
                     {p.free && pend && <button onClick={(e) => { e.stopPropagation(); giveTop(p); }} className="text-xs font-black px-3 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap">📣 Donner le top</button>}

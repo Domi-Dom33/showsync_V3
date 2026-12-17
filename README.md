@@ -38,7 +38,7 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **Lancer ce top** (sur un top précis) : le top part maintenant, ceux d'avant sont marqués passés, les suivants sont décalés du retard.
 - **GO SHOW** : le seul départ du show, identique en vrai et en répétition. Décompte T-10 sur tous les postes (concernés ou non), puis le premier top part quoi qu'il arrive (heure, standby) et toute la conduite se cale dessus. Rien ne part seul avant. « Annuler » ou Stop pendant le décompte annule.
 - **Timeline** : toujours visible en bas d'écran, avec une barre qui avance pendant le show (elle s'arrête en pause ou quand un top attend le Chef). La barre se glisse : l'heure du show suit, et au lâcher le show continue de là (sans lancer de top, jamais à moins de 10 s du suivant, annulable 12 s). Cliquer un top le choisit sans rien changer au show ; « Reprendre à… » repart de ce top avec un T-10 sur tous les postes (annulable).
-- Les tops passés quittent la liste. Ajouter ou modifier un top : EDIT. Une ligne « Note du Chef » reste dans EDIT.
+- **Liste des tops** : tout reste affiché. La colonne de gauche dit où on en est (✅ fait et à quelle heure, ▶ en cours depuis…, PROCHAIN, à venir), et la liste suit toute seule. Ajouter ou modifier un top : EDIT. Une ligne « Note du Chef » reste dans EDIT.
 - **Top sans temps** (case « Sans temps » dans Ajouter un top ou EDIT) : aucun compte à rebours, ne part jamais seul. Le Chef clique « 📣 DONNER LE TOP » ;
   le chrono, le mode AUTO/MANUEL et les autres tops ne bougent pas. L'heure est facultative et seulement indicative (« vers 20:25 »). En JSON : `"free": true`.
 - **AUTO** : tout s'enchaîne à l'heure, standby ou non. **CHEF PREND LA MAIN** : chaque top s'arrête à T-10 et attend ; le Chef clique, T-10 puis GO, et on reste dans ce mode jusqu'au clic sur AUTO.
@@ -55,7 +55,7 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 ## Affichage
 - **Téléphone / iPad, page Chef** : télécommande. Décompte du prochain top fixe en haut, GO SHOW / GO TOP fixe en bas, timeline (toucher un top ouvre son détail, sans rien changer au show) et les autres boutons au milieu. Aucun réglage : ils se font sur ordinateur.
 - **Toujours en sombre** (show de nuit), sur toutes les pages et tous les postes : pas de mode clair.
-- **Plein écran des postes** : bouton « ⛶ Plein écran » ; sur iPhone, il explique l'ajout à l'écran d'accueil.
+- **Plein écran des postes et de la télécommande** : bouton « ⛶ Plein écran » ; sur iPhone, il explique l'ajout à l'écran d'accueil.
 - **Notes** (📌) : de vrais tops (liste, décompte, GO aux postes cochés, ou aucun poste), affichés en étiquettes au-dessus ou en dessous de la timeline, sans bloc ni durée. « 📌 + Note », ou case « Note sur la timeline » dans EDIT. En JSON : `"mark": true`.
 - **FIN OK** : à la fin prévue d'un top (bouton visible 1 min avant), chaque poste concerné confirme que c'est fini ; ça vaut standby pour la suite. Avec « Standby obligatoire », un FIN OK manquant retient le top suivant à T-10.
 - **Chrono « En cours depuis »** sur tous les postes, avec la durée depuis le début du show.
