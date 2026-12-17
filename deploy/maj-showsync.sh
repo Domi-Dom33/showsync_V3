@@ -2,11 +2,12 @@
 # A lancer sur proxmox1 (root). Installe la derniere version de ShowSync dans le conteneur ShowSync.
 # Verifie la version en place, sauvegarde, installe, controle, et remet l'ancienne version si ca echoue.
 set -u
-VERSION=e5c5c599932604c980eb2c1b16f2668fc277b82b
+VERSION=cadb130e3c1fdf8e5dc8c2340f8672b298341036
 ATTENDU="f87b7d55b5b7849ab7c81d441859fe6f61a534d56b035a0fca010b789aef680b  server/server.js
-e6115b02ed152238b53aac321e207df275311ae991a77d9df119b138c465a056  public/chef.html
-328b288b879b96dd5521e5994e1bd3b884ed3a1fafcfc4e389bf1caae58e4352  public/operateur.html"
-NOUVEAU="2fc64f6d37bc15f3452309b2c29ff0c31828ce34e090bb727a8fb38642ba8abc  public/chef.html"
+2fc64f6d37bc15f3452309b2c29ff0c31828ce34e090bb727a8fb38642ba8abc  public/chef.html
+96581ad5e2582c45f3ed80a34fe3fefe89825a35de617a277b50e851bf445aca  public/operateur.html"
+NOUVEAU="82d26f7a6adba9df6050f0374d0b20f4afa3c18b9ca3056de8770e53919d48cb  public/chef.html
+932f499b2091fb8df8a64da1408817ef136b70cf82f5d50f8bcbd27cea93cfb9  server/server.js"
 stop() { echo "ARRET : $1"; exit 1; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
