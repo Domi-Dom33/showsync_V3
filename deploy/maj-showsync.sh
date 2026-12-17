@@ -2,12 +2,12 @@
 # A lancer sur proxmox1 (root). Installe la derniere version de ShowSync dans le conteneur ShowSync.
 # Verifie la version en place, sauvegarde, installe, controle, et remet l'ancienne version si ca echoue.
 set -u
-VERSION=cadb130e3c1fdf8e5dc8c2340f8672b298341036
-ATTENDU="f87b7d55b5b7849ab7c81d441859fe6f61a534d56b035a0fca010b789aef680b  server/server.js
-2fc64f6d37bc15f3452309b2c29ff0c31828ce34e090bb727a8fb38642ba8abc  public/chef.html
-96581ad5e2582c45f3ed80a34fe3fefe89825a35de617a277b50e851bf445aca  public/operateur.html"
-NOUVEAU="82d26f7a6adba9df6050f0374d0b20f4afa3c18b9ca3056de8770e53919d48cb  public/chef.html
-932f499b2091fb8df8a64da1408817ef136b70cf82f5d50f8bcbd27cea93cfb9  server/server.js"
+VERSION=2eadd016f5d50f2b00ecbbaf4c9a04e81ea50d2c
+ATTENDU="932f499b2091fb8df8a64da1408817ef136b70cf82f5d50f8bcbd27cea93cfb9  server/server.js
+82d26f7a6adba9df6050f0374d0b20f4afa3c18b9ca3056de8770e53919d48cb  public/chef.html
+17c24bcb1f70e50bd8895e220c3286b5a9b28e15cb800aaa432ba8a858e03eb5  public/operateur.html"
+NOUVEAU="18f820c1ca657766002a55e9914cb4ab55b0953c08768b87df4790ec46709c7b  public/chef.html
+588df78b2c4a3329676cb94059ef1a300cda4e625d0ccd52c6a079be8ff2e450  server/server.js"
 stop() { echo "ARRET : $1"; exit 1; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
