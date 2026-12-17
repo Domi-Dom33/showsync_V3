@@ -245,7 +245,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
     if (!st.started || Date.now() - lastScroll.current < 10000) return;
     const el = document.querySelector("[data-now]") || (nextTop && document.querySelector(`[data-row="${CSS.escape(nextTop.id)}"]`));
     const tl = document.querySelector("[data-timeline]"); if (!el || !tl) return;
-    const a = el.getBoundingClientRect(), top = (hdrRef.current?.getBoundingClientRect().bottom ?? 0) + 8, bottom = tl.getBoundingClientRect().top - 70;
+    const a = el.getBoundingClientRect(), top = (hdrRef.current?.getBoundingClientRect().bottom ?? 0) + 48, bottom = tl.getBoundingClientRect().top - 70;
     if (a.top < top || a.bottom > bottom) window.scrollBy({ top: a.top - top - Math.max(0, (bottom - top) / 3), behavior: "smooth" });
   }, [followKey, st.started]);
   const finMissing = cur ? cur.need.filter((op) => !cur.fin[op]) : [];
@@ -560,12 +560,13 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             })}
           </div>
 
-          <div className="bg-white rounded-2xl border border-[var(--line)] shadow-sm overflow-hidden">
+          <div className="bg-white rounded-2xl border border-[var(--line)] shadow-sm overflow-clip">
             <div className="p-4 sm:p-5 pb-3 flex flex-wrap justify-between gap-2 items-center">
               <div><h2 className="text-lg sm:text-xl font-extrabold">Programme du show</h2><p className="text-xs text-[var(--muted)] mt-0.5">La colonne de gauche montre où on en est.</p></div>
               <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--line)]">{timed.length} tops{marks.length ? ` + ${marks.length} note${marks.length > 1 ? "s" : ""}` : ""}{prog.some((t) => t.free) ? ` + ${prog.filter((t) => t.free).length} sans temps` : ""} · {Math.round(totalDur / 60)} min</span>
             </div>
-            <div className="px-4 sm:px-5 pb-2 flex items-center gap-3 text-[11px] font-bold text-[var(--muted)]"><span className="w-[104px] shrink-0">Où on en est</span><span className="flex gap-2 shrink-0 text-center"><span className="w-[84px]">Prévu</span><span className="w-[84px]">Réel</span><span className="w-[84px]">Décompte</span></span><span className="pl-[22px]">Top</span></div>
+            {/* Légende fixe, sous le bandeau, pendant que la liste défile */}
+            <div data-legende className="sticky z-20 px-4 sm:px-5 py-2.5 flex items-center gap-3 text-xs font-bold text-[var(--ink)] bg-[var(--surface-2)] border-y border-[var(--line)]" style={{ top: hdr }}><span className="w-[104px] shrink-0">Où on en est</span><span className="flex gap-2 shrink-0 text-center"><span className="w-[84px]">Prévu</span><span className="w-[84px]">Réel</span><span className="w-[84px]">Décompte</span></span><span className="pl-[22px]">Top</span></div>
             <div className="divide-y divide-[var(--line)]">
               {prog.map((p) => {
                 // Temps mort affiché à l'heure où il commence, avant la première ligne qui tombe dedans ou après
