@@ -61,6 +61,11 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   useEffect(() => { if (!askReset) return; const id = window.setTimeout(() => setAskReset(false), 4000); return () => window.clearTimeout(id); }, [askReset]);
 
 
+  // Passer devant le poste à qui on a confié le GO : deux clics
+  const [askGo, setAskGo] = useState<string | null>(null);
+  useEffect(() => { if (!askGo) return; const id = window.setTimeout(() => setAskGo(null), 4000); return () => window.clearTimeout(id); }, [askGo]);
+  const twice = (key: string, need: boolean, f: () => void) => { if (need && askGo !== key) { setAskGo(key); return; } setAskGo(null); f(); };
+
   const run = async (action: string, args: any = {}, okText?: string) => {
     const r = await act(action, args);
     if (!r.ok) setMsg({ kind: "err", text: r.msg || "Action refusée" });
@@ -261,10 +266,18 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const zones = st.zones || [];
   const syncAge = st.lastSync ? Math.max(0, Math.floor((now - st.lastSync.at) / 1000)) : null;
 
-  const chefDisabled = !nextTop || !!st.go;
+  // Top confié à un poste : c'est lui qui donne le GO, le Chef ne le fait qu'en secours
+  const given = st.given && nextTop && (st.given.topId === nextTop.id) && nextDiff <= 10 ? st.given : null;
+  const launcher = goReady || st.go ? null : st.launcher;
+  const holdText = st.hold?.by
+    ? `🎯 ${st.hold.retenu ? `${st.hold.by.toUpperCase()} A RETENU LE TOP` : `À ${st.hold.by.toUpperCase()} DE LANCER`}${clients.postes[st.hold.by]?.connected ? "" : " · 🔴 poste absent : donne le GO à sa place"}`
+    : st.hold?.reason === "manuel" ? "✋ À TOI DE LANCER" : "⏸ EN ATTENTE DES STANDBY";
+  const chefDisabled = !nextTop || !!st.go || (!!given && !!launcher);
   const chefLabel = !nextTop ? (test ? "✅ TEST TERMINÉ" : "✅ SHOW TERMINÉ")
     : st.go ? `GO SHOW · T-${goSec}`
     : goReady ? "▶ GO SHOW"
+    : launcher && given ? `GO donné · T-${Math.max(0, nextDiff)}`
+    : launcher ? (askGo === `main${nextTop.id}` ? `Sûr ? GO sans ${launcher}` : `GO à la place de ${launcher}`)
     : held || st.mode === "manuel" ? "▶ GO TOP"
     : test ? "🧪 TEST - LANCER LE TOP SUIVANT"
     : "▶ LANCER LE TOP SUIVANT";
@@ -344,7 +357,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               </div>
   );
   const mainButton = (
-              <button onClick={() => (goReady ? go() : run("next"))} disabled={chefDisabled} className={`w-full ${goReady || held || (st.mode === "manuel" && nextTop) ? "bg-emerald-600 hover:bg-emerald-700" : "bg-[var(--accent)] hover:bg-[var(--accent-dark)]"} disabled:opacity-50 disabled:cursor-not-allowed text-white px-6 py-4 rounded-2xl text-[clamp(16px,2.5vw,20px)] font-black tracking-tight shadow-md inline-flex items-center justify-center gap-2`}>{chefLabel}</button>
+              <button onClick={() => (goReady ? go() : twice(`main${nextTop?.id}`, !!launcher, () => run("next")))} disabled={chefDisabled} className={`w-full ${launcher ? (askGo === `main${nextTop?.id}` ? "bg-amber-400 !text-black" : "bg-white/10 border border-white/25") : goReady || held || (st.mode === "manuel" && nextTop) ? "bg-emerald-600 hover:bg-emerald-700" : "bg-[var(--accent)] hover:bg-[var(--accent-dark)]"} disabled:opacity-50 disabled:cursor-not-allowed text-white px-6 py-4 rounded-2xl text-[clamp(16px,2.5vw,20px)] font-black tracking-tight shadow-md inline-flex items-center justify-center gap-2`}>{chefLabel}</button>
   );
   const toolButtons = (
               <div className="mt-3 flex gap-2">
@@ -354,6 +367,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               </div>
   );
   const goBanner = st.go && <div className="bg-emerald-600 text-white text-center text-base font-black py-2 px-3">▶ GO SHOW dans <span className="mono">{goSec}</span> s — {st.go.title}{st.paused ? " · en pause" : ""} <button onClick={() => run(test ? "reset" : "stop")} className="ml-3 px-3 py-1 rounded-full bg-white text-[#111827] text-sm">Annuler</button></div>;
+  const givenBanner = given && given.by !== "chef" && !st.paused && <div data-given className="shrink-0 bg-emerald-600 text-white text-center text-base font-black py-2 px-3">🎯 {given.by.toUpperCase()} A DONNÉ LE GO — <span className="mono">T-{Math.max(0, nextDiff)}</span> · {nextTop!.title}</div>;
   const pauseBanner = st.paused && !testWaiting && <div className="shrink-0 bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">⏸ PAUSE depuis <span data-pause className="mono">{fmtHMSS(pauseSec(st, now))}</span> — les tops à venir se décalent d'autant</div>;
   const freeCard = freeWaiting.length > 0 && (
             <div className="bg-white rounded-2xl border border-emerald-300 shadow-sm p-4 sm:p-5">
@@ -394,8 +408,9 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
         </div>
       </header>
       {goBanner}
+      {givenBanner}
       {pauseBanner}
-      {held && !st.go && <p className="shrink-0 bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">{st.hold?.reason === "manuel" ? `✋ À toi de lancer${waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : ""}` : waitingPostes.length ? `⏸ Standby manquant : ${waitingPostes.join(", ")}` : "⏸ Tous les postes sont prêts"}</p>}
+      {held && !st.go && <p className="shrink-0 bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">{st.hold?.by ? `${holdText}${waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : ""}` : st.hold?.reason === "manuel" ? `✋ À toi de lancer${waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : ""}` : waitingPostes.length ? `⏸ Standby manquant : ${waitingPostes.join(", ")}` : "⏸ Tous les postes sont prêts"}</p>}
       {msg?.kind === "err" && <p className="shrink-0 bg-red-50 text-red-700 text-center text-sm font-bold py-1.5 px-3">{msg.text}</p>}
       {/* ÇA DÉFILE : timeline + boutons */}
       <main data-scroll className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3">
@@ -491,12 +506,13 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               </div>
             </div>
           </div>
-          {launchedTop && st.fired[launchedTop.id] && <div className="bg-[var(--accent)] text-white text-center text-sm font-bold py-1.5 px-3">● TOP LANCÉ — {launchedTop.title} · {fmtHM(st.launched!.at, tz)} · {test ? "TEST" : st.mode === "auto" && !launchedTop.free ? "AUTO" : "CHEF"}</div>}
+          {launchedTop && st.fired[launchedTop.id] && <div className="bg-[var(--accent)] text-white text-center text-sm font-bold py-1.5 px-3">● TOP LANCÉ — {launchedTop.title} · {fmtHM(st.launched!.at, tz)} · {test ? "TEST" : st.given?.topId === launchedTop.id && st.given.by !== "chef" ? `GO ${st.given.by}` : st.mode === "auto" && !launchedTop.free ? "AUTO" : "CHEF"}</div>}
           {test && <div className="bg-[#ffb020] text-black text-center text-sm font-bold py-1.5 px-3">{testWaiting ? "🧪 SHOW TEST — clique sur GO SHOW, ou choisis un top sur la timeline" : <>🧪 SHOW TEST — heure du show : <span className="mono">{testClock}</span></>}</div>}
           {goBanner}
+          {givenBanner}
           {pauseBanner}
           {st.seek && now - st.seek.at < 12000 && <div className="bg-[#111827] text-white text-center text-sm font-black py-1.5 px-3">⏩ Show placé à {posClock(st.seek.pos)} <button onClick={() => run("undoSeek", {}, "Le show est revenu où il était.")} className="ml-3 px-3 py-1 rounded-full bg-white text-[#111827] text-sm">Annuler</button></div>}
-          {held && nextTop && <div className="bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">{st.hold?.reason === "manuel" ? "✋ À TOI DE LANCER" : "⏸ EN ATTENTE DES STANDBY"} — {nextTop.title}{waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : " · tous les postes sont prêts"}</div>}
+          {held && nextTop && <div className="bg-amber-400 text-black text-center text-sm font-black py-1.5 px-3">{holdText} — {nextTop.title}{waitingPostes.length ? ` · standby manquant : ${waitingPostes.join(", ")}` : " · tous les postes sont prêts"}</div>}
           {syncBanner && <div className="bg-emerald-600 text-white text-center text-sm font-bold py-1.5 px-3">✅ Synchro envoyée — tout le monde synchronisé à {fmtClock(st.lastSync!.at, tz)}</div>}
           {msg && <div className={`text-center text-sm font-bold py-1.5 px-3 ${msg.kind === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>{msg.text}</div>}
         </header>
@@ -600,7 +616,8 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                       <div className="mt-1">{delayBadge(p.id)}</div>
                     </div>
                     {p.free && pend && <button onClick={(e) => { e.stopPropagation(); giveTop(p); }} className="text-xs font-black px-3 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap">📣 Donner le top</button>}
-                    {!p.free && (pend || test) && <button onClick={(e) => { e.stopPropagation(); run("launch", { topId: p.id }); }} className="text-xs font-black px-3 py-2 rounded-full bg-[#111827] text-white whitespace-nowrap">▶ Lancer ce top</button>}
+                    {!p.free && pend && <select data-goby aria-label={`Qui donne le GO : ${p.title}`} title="Qui donne le GO de ce top" value={p.goBy || ""} onClick={(e) => e.stopPropagation()} onChange={(e) => run("setGoBy", { topId: p.id, poste: e.target.value }, e.target.value ? `${e.target.value} donnera le GO de « ${p.title} ».` : `« ${p.title} » : GO en AUTO ou par le Chef.`)} className={`text-xs font-black px-2.5 py-2 rounded-full border w-[150px] ${p.goBy ? "bg-cyan-600 text-white border-cyan-600" : "bg-white border-[var(--line)] text-[var(--muted)]"}`}><option value="">GO : Auto / Chef</option>{POSTES.map((op) => <option key={op} value={op}>🎯 GO : {op}</option>)}</select>}
+                    {!p.free && (pend || test) && <button onClick={(e) => { e.stopPropagation(); twice(p.id, !!p.goBy, () => run("launch", { topId: p.id })); }} className={`text-xs font-black px-3 py-2 rounded-full whitespace-nowrap ${askGo === p.id ? "bg-amber-400 text-black" : "bg-[#111827] text-white"}`}>{askGo === p.id ? `Sûr ? Sans ${p.goBy}` : "▶ Lancer ce top"}</button>}
                     {p.custom && <button onClick={(e) => { e.stopPropagation(); run("deleteTop", { id: p.id }, "Top supprimé."); }} aria-label={`Supprimer ${p.title}`} className="p-2 rounded-full border border-[var(--line)] hover:bg-red-50"><Trash2 size={15} /></button>}
                   </div>
                   </React.Fragment>
@@ -624,7 +641,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                   </div>
                 ) : (
                 <button onClick={() => pickTimeline(p)} title={p.title} className={`relative w-full h-16 overflow-hidden flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${fromId === p.id ? "ring-4 ring-inset ring-white" : !isPendingTop(p, st) && segs[headIdx]?.t.id !== p.id ? "opacity-40" : ""}`} style={{ background: p.color, color: inkOn(p.color), boxShadow: fromId === p.id || selectedId === p.id || nextTop?.id === p.id ? undefined : "inset 0 0 0 1px rgba(255,255,255,.14)" }}>
-                  <span className="[overflow-wrap:anywhere] leading-tight">{p.title.split("·")[0]}</span>
+                  <span className="[overflow-wrap:anywhere] leading-tight">{p.goBy && <span className="block text-[10px]">🎯 {p.goBy}</span>}{p.title.split("·")[0]}</span>
                   {i === headIdx && st.started && playhead}
                 </button>)}
                 {flags(i, "bas", openNote)}
@@ -735,6 +752,7 @@ function TopInfo({ t, st, isNext, remaining, plan, live, close }: { t: Top; st: 
               {line("Dans", <span className="mono text-xl">{remaining}</span>)}
             </>}
             {!t.mark && line("Durée", dur)}
+            {!t.free && line("GO donné par", t.goBy ? `🎯 ${t.goBy}` : "Auto / Chef")}
             {line("Responsable", t.owner || "—")}
             {t.note && line("Note", t.note)}
             {line("Postes", t.operators.length === 0 ? "Aucun" : <span className="flex flex-wrap gap-1.5">{t.operators.map((op) => <span key={op} className={`text-sm px-2.5 py-1 rounded-full ${st.standby[t.id]?.[op] ? "bg-emerald-100 text-emerald-700" : "bg-[var(--surface-2)]"}`}>{st.standby[t.id]?.[op] ? "🟢 " : ""}{op}</span>)}</span>)}
@@ -803,11 +821,11 @@ function ShowsMenu({ st, run, close }: { st: ShowState; run: (a: string, b?: any
 }
 
 /* ----------------------- EDIT : éditer le show sans télécharger ----------------------- */
-type DraftTop = { id: string; time: string; title: string; owner: string; duration: number; color: string; note: string; operators: string[]; free: boolean; noHour: boolean; check?: boolean; mark?: boolean; markColor?: string };
+type DraftTop = { id: string; time: string; title: string; owner: string; duration: number; color: string; note: string; operators: string[]; free: boolean; noHour: boolean; check?: boolean; mark?: boolean; markColor?: string; goBy?: string | null };
 function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
   const s = st.showDef || {};
   const toDraft = (list: any[], isPre: boolean): DraftTop[] => (list || []).map((p: any) => {
-    return { id: p.id, time: p.noHour ? "" : fmtClock(st.show.startMs + p.offset * 1000, st.tz), check: p.check, mark: isPre ? undefined : !!p.mark, markColor: p.markColor, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
+    return { id: p.id, time: p.noHour ? "" : fmtClock(st.show.startMs + p.offset * 1000, st.tz), check: p.check, mark: isPre ? undefined : !!p.mark, markColor: p.markColor, goBy: p.goBy || null, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
   });
   const [name, setName] = useState<string>(s.name || "");
   const [dateLabel, setDateLabel] = useState<string>(s.dateLabel || "");
@@ -836,8 +854,9 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
       </div>
       <div className="sm:col-span-4 flex flex-wrap items-center gap-1.5">
         {!p.check && <span className="text-[11px] text-[var(--muted)] mr-1">Postes :</span>}
-        {!p.check && POSTES.map((op) => { const on = p.operators.includes(op); return <button key={op} type="button" onClick={() => onUpd(p.id, { operators: on ? p.operators.filter((x) => x !== op) : [...p.operators, op] })} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? "mode-on bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}
+        {!p.check && POSTES.map((op) => { const on = p.operators.includes(op); return <button key={op} type="button" onClick={() => onUpd(p.id, { operators: on ? p.operators.filter((x) => x !== op) : [...p.operators, op], ...(on && p.goBy === op ? { goBy: null } : {}) })} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? "mode-on bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}
         {onDel && <button type="button" onClick={onDel} className="ml-auto px-3 py-1.5 rounded-full text-xs font-bold bg-white border border-[var(--line)] hover:bg-red-50">Supprimer</button>}
+        {!p.check && !p.free && <label className="w-full flex flex-wrap items-center gap-2 py-1 text-[11px] text-[var(--muted)]">Qui donne le GO : <select value={p.goBy || ""} onChange={(e) => { const op = e.target.value || null; onUpd(p.id, { goBy: op, ...(op && !p.operators.includes(op) ? { operators: [...p.operators, op] } : {}) }); }} className="px-2 py-1.5 rounded-lg border border-[var(--line)] bg-white text-sm font-bold text-[var(--ink)]"><option value="">Auto / Chef</option>{POSTES.map((op) => <option key={op} value={op}>🎯 {op}</option>)}</select></label>}
         {!p.check && <div className="w-full flex flex-wrap items-center gap-2 py-1"><span className="text-[11px] text-[var(--muted)]">Couleur :</span><ColorPick value={p.mark ? p.markColor || NOTE_COLOR : p.color} onChange={(c) => onUpd(p.id, p.mark ? { markColor: c } : { color: c })} /></div>}
         {p.check !== undefined && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.check} onChange={(e) => onUpd(p.id, { check: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Note du Chef <span className="font-normal text-[var(--muted)]">reste ici dans EDIT, pas dans le show ni sur les postes</span></label>}
         {p.mark !== undefined && <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.mark} onChange={(e) => onUpd(p.id, { mark: e.target.checked, ...(!p.time ? { time: start } : {}) })} /> 📌 Note sur la timeline <span className="font-normal text-[var(--muted)]">un top normal, mais en étiquette sur la timeline (pas de bloc)</span></label>}

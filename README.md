@@ -43,6 +43,7 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
   le chrono, le mode AUTO/MANUEL et les autres tops ne bougent pas. L'heure est facultative et seulement indicative (« vers 20:25 »). En JSON : `"free": true`.
 - **AUTO** : tout s'enchaîne à l'heure, standby ou FIN OK donnés ou non. **CHEF PREND LA MAIN** : chaque top s'arrête à T-10. Il clignote chez le Chef mais pas sur les postes ; GO TOP relance T-10, les postes clignotent, puis GO. On reste dans ce mode jusqu'au clic sur AUTO.
   Le Chef peut valider un standby à la main en touchant le poste.
+- **GO confié à un poste** (menu « GO : … » sur chaque ligne de la liste, ou « Qui donne le GO » dans EDIT) : en AUTO comme en Chef, ce top s'arrête à T-10 et attend le GO TOP de ce poste. Son GO relance T-10 sur les postes concernés, puis le top part ; il peut encore « RETENIR » pendant ces 10 s. Les tops prévus à la même seconde partent avec. Le Chef peut donner le GO à sa place (2 clics) ; cliquer AUTO ne le donne jamais. GO SHOW et « Reprendre à… » restent au Chef et n'attendent pas ce poste.
 - **Répétition** : même GO SHOW que le vrai show, puis Reset pour revenir au début. (L'ancien mode « Show test » n'a plus de bouton.)
 - **Pause** fige les décomptes ; les heures réelles des tops à venir reculent seconde par seconde et un bandeau donne la durée de la pause. Reprise sur le même bouton. **Stop** efface « TOP LANCÉ » (et arrête le test).
 - **Demander + de temps** (10 s → 5 min) : envoyé au Chef, qui accepte (le top et les suivants décalent) ou refuse.
