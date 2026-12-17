@@ -36,6 +36,8 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 ## Règles de fonctionnement
 - **Bouton unique** « ▶ LANCER LE TOP SUIVANT » : lance les tops un par un, dans l'ordre.
 - **Lancer ce top** (sur un top précis) : le top part maintenant, ceux d'avant sont marqués passés, les suivants sont décalés du retard.
+- **Top sans temps** (case « Sans temps » dans Ajouter un top ou EDIT) : aucun compte à rebours, ne part jamais seul. Le Chef clique « 📣 DONNER LE TOP » ;
+  le chrono, le mode AUTO/MANUEL et les autres tops ne bougent pas. L'heure est facultative et seulement indicative (« vers 20:25 »). En JSON : `"free": true`.
 - **AUTO** : les tops partent seuls à leur heure. **MANUEL** (✋ CHEF PREND LA MAIN) : à T-10 le chrono s'arrête et attend le Chef ;
   « RELANCER LE TOP » repart de T-10 à T-0 puis repasse en AUTO. Les opérateurs voient « SHOW EN MANUEL ».
 - **Standby** : si un poste concerné n'a pas donné son standby à T-10, le show passe en MANUEL (option « Standby obligatoire » dans Synchronisation Serveur).

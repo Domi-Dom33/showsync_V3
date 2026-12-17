@@ -88,6 +88,8 @@ function normTop(x, i, prefix, isPre) {
     operators: cleanOps(x.operators, owner),
     ...(Number.isInteger(x.section) && x.section >= 0 && x.section < 5 ? { section: x.section } : {}),
     ...(x.custom ? { custom: true } : {}),
+    // Top sans temps : donné à la main par le Chef, jamais de compte à rebours. noHour : même pas d'heure indicative.
+    ...(x.free ? { free: true, ...(x.noHour ? { noHour: true } : {}) } : {}),
   };
 }
 function defaultShows() {
@@ -119,7 +121,7 @@ function markPassed() {
   if (!db.settings.showDay) return; // pas le jour du show : rien n'est marqué passé tout seul
   if (db.settings.manualStart && !db.rt.chronoStart) return; // départ manuel : rien n'est marqué passé avant le départ réel
   const now = Date.now();
-  for (const t of buildTops()) if (!db.rt.fired[t.id] && t.target < now - SKIP_LATE_MS) db.rt.skipped[t.id] = now;
+  for (const t of buildTops()) if (!t.free && !db.rt.fired[t.id] && t.target < now - SKIP_LATE_MS) db.rt.skipped[t.id] = now;
 }
 function resetRuntime() {
   const keepMode = db.rt.mode;
@@ -142,13 +144,14 @@ function buildTops() {
     .map(({ r, pre, sec }, k) => ({
       id: r.id, title: r.title, owner: r.owner, note: r.note || '', color: r.color, duration: r.duration,
       operators: cleanOps(r.operators, r.owner), section: Number.isInteger(r.section) ? r.section : sec,
-      pre, custom: !!r.custom, offset: r.offset, base: start + r.offset * 1000, k,
+      pre, custom: !!r.custom, free: !!r.free, noHour: !!r.noHour, offset: r.offset, base: start + r.offset * 1000, k,
     }))
     .sort((a, b) => a.base - b.base || a.k - b.k);
   tops.forEach((t, i) => { t.index = i; t.target = t.base + (db.rt.shift[t.id] || 0); delete t.k; });
   return tops;
 }
-const isPending = (t) => !db.rt.fired[t.id] && !db.rt.skipped[t.id];
+// En attente dans la conduite minutée (les tops sans temps n'en font pas partie : ils ne bloquent et ne décalent rien).
+const isPending = (t) => !t.free && !db.rt.fired[t.id] && !db.rt.skipped[t.id];
 function nextTop(tops) { return tops.find(isPending); }
 function shiftFrom(tops, fromIndex, deltaMs) {
   if (!deltaMs) return;
@@ -160,6 +163,13 @@ function fire(t, now) {
   db.rt.fired[t.id] = now;
   db.rt.launched = { id: t.id, at: now };
   if (!db.rt.chronoStart && (/TOP D[ÉE]PART/i.test(t.title) || !t.pre)) db.rt.chronoStart = now; // chrono du show
+}
+function fireFree(t, now) {
+  // Top sans temps : part tout de suite, sans toucher au chrono, au mode, à la pause ni aux autres tops.
+  const rt = test || db.rt;
+  rt.fired[t.id] = now;
+  rt.launched = { id: t.id, at: now };
+  delete rt.done[t.id];
 }
 function launchTop(tops, t, now) {
   // « Lancer ce top » : re-time ce top à maintenant et décale les suivants du retard.
@@ -197,7 +207,7 @@ function setPaused(p, now) {
 function startTest(now) {
   // Show test : les tops partent avec les délais prévus du show, ancrés sur maintenant (tops « avant le show » ignorés).
   if (db.rt.paused) setPaused(false, now);
-  const prog = buildTops().filter((t) => !t.pre);
+  const prog = buildTops().filter((t) => !t.pre && !t.free);
   const first = prog.length ? prog[0].offset : 0;
   test = { real: true, anchor: now + TEST_FIRST_MS - first * 1000, fired: {}, launched: null, done: {}, standby: {}, lastFireAt: null };
 }
@@ -214,7 +224,7 @@ function tick() {
   if (rt.paused) return;
   const tops = buildTops();
   if (test) {
-    const mine = tops.filter((t) => !t.pre);
+    const mine = tops.filter((t) => !t.pre && !t.free);
     let firedOne = false;
     for (const top of mine) {
       if (test.fired[top.id]) continue;
@@ -286,7 +296,7 @@ function view(role, poste) {
     tops.forEach((t) => { t.target = test.anchor + t.offset * 1000; });
     ({ fired, launched, done, standby } = test);
   }
-  const nxt = tops.find((t) => !fired[t.id] && !(test ? false : db.rt.skipped[t.id]));
+  const nxt = tops.find((t) => !t.free && !fired[t.id] && !(test ? false : db.rt.skipped[t.id]));
   const summary = clientsSummary();
   const v = {
     serverTime: now,
@@ -358,10 +368,13 @@ function importShow(raw) {
   const start = validHM(raw.start) ? raw.start : '20:00';
   const toOff = (x, i) => (Number.isFinite(+x.offset) && x.offset !== '' && x.offset != null ? +x.offset : validHM(x.time) ? offsetFromHM(x.time, start) : i * 90);
   const progIn = raw.prog || raw.tops || raw.show || [];
-  const prog = (Array.isArray(progIn) ? progIn : []).map((x, i) => normTop({ ...x, id: x.id ? `imp-${x.id}` : undefined, offset: toOff(x, i) }, i, 'imp', false));
+  const hasTime = (x) => (Number.isFinite(+x.offset) && x.offset !== '' && x.offset != null) || validHM(x.time);
+  let prev = 0; // un top sans temps ni heure garde sa place : juste après le top précédent
+  const progOff = (x, i) => { prev = x.free && !hasTime(x) ? prev : toOff(x, i); return prev; };
+  const prog = (Array.isArray(progIn) ? progIn : []).map((x, i) => normTop({ ...x, id: x.id ? `imp-${x.id}` : undefined, noHour: x.noHour || !hasTime(x), offset: progOff(x, i) }, i, 'imp', false));
   if (!prog.length) throw new Error('Ce JSON ne contient aucun top (prog / tops).');
   const preIn = raw.pre || raw.preTops;
-  const pre = Array.isArray(preIn) && preIn.length ? preIn.map((x, i) => normTop({ ...x, offset: toOff(x, i) }, i, 'imp-pre', true)) : clone(DEFAULTS.pre);
+  const pre = Array.isArray(preIn) && preIn.length ? preIn.map((x, i) => normTop({ ...x, noHour: x.noHour || !hasTime(x), offset: x.free && !hasTime(x) ? -900 : toOff(x, i) }, i, 'imp-pre', true)) : clone(DEFAULTS.pre);
   const id = `imported-${Date.now().toString(36)}`;
   const show = { id, name: String(raw.name || raw.title || 'Show importé').slice(0, 120), dateLabel: String(raw.dateLabel || raw.date || '').slice(0, 60), dateShort: String(raw.dateShort || raw.dateLabel || '').slice(0, 60), date: validDate(raw.date) ? raw.date : '', start, pre, prog };
   db.shows.push(show);
@@ -375,13 +388,19 @@ function editShow(d) {
   if (typeof d.dateLabel === 'string') { s.dateLabel = d.dateLabel.trim().slice(0, 60); s.dateShort = s.dateLabel; }
   if (typeof d.date === 'string') s.date = validDate(d.date) ? d.date : '';
   s.start = start;
+  // Top sans temps et sans heure : il garde sa place, juste après le top précédent de la liste.
+  const placer = (first) => { let prev = first; return (p, dflt) => { prev = validHM(p.time) ? offsetFromHM(p.time, start) : p.free ? prev : dflt; return prev; }; };
   if (Array.isArray(d.prog)) {
-    s.prog = d.prog.map((p, i) => normTop({ ...p, offset: validHM(p.time) ? offsetFromHM(p.time, start) : i * 90, note: p.note ?? p.title, operators: p.operators && p.operators.length ? p.operators : opsForOwner(p.owner) }, i, 'edit', false)).sort((a, b) => a.offset - b.offset);
+    const place = placer(0);
+    s.prog = d.prog.map((p, i) => normTop({ ...p, offset: place(p, i * 90), noHour: !validHM(p.time), note: p.note ?? p.title, operators: p.operators && p.operators.length ? p.operators : opsForOwner(p.owner) }, i, 'edit', false)).sort((a, b) => a.offset - b.offset);
   }
   if (Array.isArray(d.pre)) {
-    s.pre = d.pre.map((p, i) => normTop({ ...p, offset: validHM(p.time) ? offsetFromHM(p.time, start) : (+p.offset || 0) }, i, 'edit-pre', true));
+    const place = placer(-900);
+    s.pre = d.pre.map((p, i) => normTop({ ...p, offset: place(p, +p.offset || 0), noHour: !validHM(p.time) }, i, 'edit-pre', true));
   }
   if (d.zone && ZONES[d.zone]) db.zone = d.zone;
+  // Un top passé « sans temps » redevient disponible et ne retient plus le show à T-10.
+  for (const t of [...(s.pre || []), ...(s.prog || [])]) if (t.free) { delete db.rt.skipped[t.id]; if (db.rt.hold && db.rt.hold.topId === t.id) db.rt.hold = null; }
   anchorShow();
 }
 
@@ -405,13 +424,14 @@ function act(action, a, from) {
       break;
     }
     case 'launch': {
-      if (rt.paused) setPaused(false, now), (tops = buildTops());
-      const t = byId(a.topId);
+      let t = byId(a.topId);
+      if (t && t.free) { fireFree(t, now); break; }
+      if (rt.paused) { setPaused(false, now); tops = buildTops(); t = byId(a.topId); }
       if (!t) return { ok: false, msg: 'Top introuvable' };
       if (test) {
         // « Lancer ce top » pendant le show test : tout ce qui est au-dessus est considéré déjà passé.
         if (t.pre) return { ok: false, msg: 'Top avant-show ignoré pendant le test' };
-        for (const x of tops) if (!x.pre && x.index < t.index && !test.fired[x.id]) test.fired[x.id] = now;
+        for (const x of tops) if (!x.pre && !x.free && x.index < t.index && !test.fired[x.id]) test.fired[x.id] = now;
         test.fired[t.id] = now; test.launched = { id: t.id, at: now }; test.lastFireAt = now;
         break;
       }
@@ -467,9 +487,11 @@ function act(action, a, from) {
     }
     case 'editShow': editShow(a); break;
     case 'addTop': {
-      if (!validHM(a.time) || !String(a.title || '').trim()) return { ok: false, msg: 'Heure et titre obligatoires' };
+      const free = !!a.free, hasHour = validHM(a.time);
+      if (!String(a.title || '').trim() || (!free && !hasHour)) return { ok: false, msg: free ? 'Titre obligatoire' : 'Heure et titre obligatoires' };
       const s = cur();
-      s.prog.push(normTop({ time: a.time, title: a.title, owner: a.owner, offset: offsetFromHM(a.time, s.start), note: 'Top ajouté', custom: true, color: '#7c3aed', operators: a.operators }, s.prog.length, 'custom', false));
+      const last = s.prog.reduce((m, x) => Math.max(m, x.offset), 0); // sans heure : en fin de programme
+      s.prog.push(normTop({ time: a.time, title: a.title, owner: a.owner, offset: hasHour ? offsetFromHM(a.time, s.start) : last, note: 'Top ajouté', custom: true, free, noHour: !hasHour, color: '#7c3aed', operators: a.operators }, s.prog.length, 'custom', false));
       s.prog.sort((x, y) => x.offset - y.offset);
       break;
     }
@@ -492,7 +514,7 @@ function act(action, a, from) {
     case 'delayRequest': {
       const t = byId(a.topId);
       const sec = Math.round(+a.sec);
-      if (!t || !POSTES.includes(a.poste) || ![10, 30, 60, 120, 180, 240, 300].includes(sec)) return { ok: false };
+      if (!t || t.free || !POSTES.includes(a.poste) || ![10, 30, 60, 120, 180, 240, 300].includes(sec)) return { ok: false };
       if (rt.delays.some((d) => d.topId === t.id && d.poste === a.poste && d.status === 'pending')) return { ok: false, msg: 'Une demande est déjà en attente pour ce top.' };
       rt.delays.push({ id: crypto.randomBytes(5).toString('hex'), topId: t.id, title: t.title, poste: a.poste, sec, label: sec < 60 ? `${sec} sec` : `${sec / 60} min`, status: 'pending', at: now });
       break;

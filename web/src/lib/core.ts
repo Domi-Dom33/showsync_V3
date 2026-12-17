@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /* ===================== Types (vue envoyée par le serveur) ===================== */
 export type Top = {
   id: string; index: number; title: string; owner: string; note: string; color: string; duration: number;
-  operators: string[]; section: number; pre: boolean; custom: boolean; offset: number; base: number; target: number;
+  operators: string[]; section: number; pre: boolean; custom: boolean; free: boolean; noHour: boolean; offset: number; base: number; target: number;
 };
 export type Delay = { id: string; topId: string; title: string; poste: string; sec: number; label: string; status: "pending" | "accepted" | "refused"; at: number };
 export type PosteInfo = { connected: boolean; rtt?: number | null; age?: number; n?: number };
@@ -147,6 +147,8 @@ export function effTarget(t: Top, st: ShowState, now: number) {
 }
 export function diffSec(t: Top, st: ShowState, now: number) { return Math.ceil((effTarget(t, st, now) - nowEff(st, now)) / 1000); }
 export const isHeld = (t: Top | undefined, st: ShowState) => !!(t && st.hold && st.hold.topId === t.id);
+/** Top sans temps : donné à la main par le Chef, aucun compte à rebours. */
+export const isFreeWaiting = (t: Top, st: ShowState) => t.free && !st.fired[t.id];
 export const isPendingTop = (t: Top, st: ShowState) => !st.fired[t.id] && !st.skipped[t.id];
 
 const pad = (n: number) => String(n).padStart(2, "0");
