@@ -39,3 +39,13 @@ input,select{font-family:inherit}
 /* Chef — la carte du poste qui reçoit le top clignote (10 dernières secondes) */
 @keyframes poste-blink{0%,100%{background:#fff;color:#111827}50%{background:#ff2d2d;color:#fff}}
 .poste-blink{animation:poste-blink .6s steps(1,end) infinite}
+/* Chef — un poste demande du temps (orange, jusqu'à la réponse) ou vient de donner son standby (vert, 10 s) */
+@keyframes poste-time{0%,100%{background:#fff;color:#111827}50%{background:#ffb020;color:#111827}}
+.poste-time{animation:poste-time 1s steps(1,end) infinite}
+@keyframes poste-standby{0%,100%{background:#fff;color:#111827}50%{background:#6ee7b7;color:#111827}}
+.poste-standby{animation:poste-standby 1s steps(1,end) infinite}
+/* Opérateur — orange de T-60 à T-11, rouge de T-10 au GO */
+@keyframes blink-orange{0%,100%{background:#fff}50%{background:#ffb066}}
+.blink-orange{animation:blink-orange 1s steps(1,end) infinite;border-color:#ff7a00!important}
+@keyframes blink-red{0%,100%{background:#fff}50%{background:#ff6b6b}}
+.blink-red{animation:blink-red .6s steps(1,end) infinite;border-color:#ff2d2d!important}

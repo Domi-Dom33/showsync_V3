@@ -102,7 +102,9 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const held = isHeld(nextTop, st);
   const inWindow = !!nextTop && !held && !st.paused && nextDiff >= 0 && nextDiff <= 10;
   const allOkNext = nextTop ? nextTop.operators.every((op) => st.standby[nextTop.id]?.[op]) : false;
-  const pendingDelays = (st.delays || []).filter((x) => x.status === "pending");
+  const pendingDelays = (st.delays || []).filter((x) => { const t = byId(x.topId); return x.status === "pending" && !!t && isPendingTop(t, st); });
+  // Standby reçu à l'instant d'un poste (pas ceux validés par le Chef) : sa ligne clignote en vert 10 s
+  const freshStandby = (op: string) => tops.filter((t) => { const x = st.standby[t.id]?.[op]; return !!x && x.by !== "chef" && !st.fired[t.id] && now - x.at < 10000; }).sort((a, b) => st.standby[b.id][op].at - st.standby[a.id][op].at)[0];
   const clients = st.clients || { count: 0, chef: 0, operateurs: 0, postes: {} };
   const qUi = QUALITY_UI[quality];
   const zones = st.zones || [];
@@ -133,9 +135,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   };
   const statusBadge = (t: Top) => {
     if (st.fired[t.id]) {
-      const doneBy = Object.keys(st.done[t.id] || {});
-      const all = t.operators.every((op) => doneBy.includes(op));
-      return <span className={`text-[11px] px-1.5 py-0.5 rounded-full ml-1 ${all ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}>{all ? "✅ FAIT" : `🔴 LANCÉ${doneBy.length ? ` · fait : ${doneBy.join(", ")}` : ""}`}</span>;
+      return <span className="text-[11px] px-1.5 py-0.5 rounded-full ml-1 bg-emerald-100 text-emerald-700">✅ GO</span>;
     }
     if (st.skipped[t.id]) return <span className="text-[11px] bg-[var(--surface-2)] text-[var(--muted)] px-1.5 py-0.5 rounded-full ml-1">passé</span>;
     return null;
@@ -391,13 +391,27 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                   {POSTES.map((op) => {
                     const s = posteState(op, nextTop);
                     const sync = QUALITY_UI[posteQuality(clients.postes[op])];
-                    const blink = inWindow && s !== "na";
+                    const asks = pendingDelays.filter((x) => x.poste === op);
+                    const fresh = freshStandby(op);
+                    const anim = asks.length ? "poste-time" : fresh ? "poste-standby" : inWindow && s !== "na" ? "poste-blink" : "bg-white text-[#111827]";
                     return (
-                      <button key={op} disabled={s === "na" || s === "ok"} onClick={() => nextTop && run("standbyForce", { topId: nextTop.id, poste: op }, `Standby ${op} pris par le Chef.`)} title={s === "waiting" || s === "missing" ? "Le Chef reprend : valider ce standby" : undefined} className={`w-full text-left flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 ${blink ? "poste-blink" : "bg-white text-[#111827]"}`}>
+                      <div key={op} className={`rounded-lg ${anim}`}>
+                      <button disabled={s === "na" || s === "ok"} onClick={() => nextTop && run("standbyForce", { topId: nextTop.id, poste: op }, `Standby ${op} pris par le Chef.`)} title={s === "waiting" || s === "missing" ? "Le Chef reprend : valider ce standby" : undefined} className={`w-full text-left flex items-center justify-between gap-2 rounded-lg px-3 py-2.5`}>
                         <span className="font-bold text-sm min-w-0 [overflow-wrap:anywhere]">{op}</span>
                         <span className={`text-xs font-bold px-2 py-1 rounded-full border shrink-0 ${s === "ok" ? "bg-emerald-100 text-emerald-700 border-emerald-200" : s === "missing" ? "bg-red-100 text-red-700 border-red-200" : s === "na" ? "bg-[var(--surface-2)] text-[var(--muted)] border-[var(--line)]" : "bg-amber-100 text-amber-800 border-amber-200"}`}>{s === "ok" ? "🟢 Prêt" : s === "missing" ? (clients.postes[op]?.connected ? "🔴 Pas prêt" : "🔴 Absent") : s === "na" ? "— Non concerné" : "🟠 En attente"}</span>
                         <span className="inline-flex items-center text-xs shrink-0" title={`Synchro : ${sync.label}`}>{sync.dot}</span>
                       </button>
+                      {fresh && !asks.length && <p className="px-3 pb-2 text-xs font-black [overflow-wrap:anywhere]">✅ STANDBY donné · {fresh.title}</p>}
+                      {asks.map((x) => (
+                        <div key={x.id} className="px-3 pb-2.5">
+                          <p className="text-xs font-black [overflow-wrap:anywhere]">⏱ Demande +{x.label} · {x.title}</p>
+                          <div className="mt-1.5 flex gap-2">
+                            <button onClick={() => run("delayResolve", { id: x.id, status: "accepted" }, `+${x.label} accepté — le top et les suivants décalent.`)} className="flex-1 px-3 py-2 rounded-full text-xs font-black bg-emerald-600 text-white">✅ Accepter</button>
+                            <button onClick={() => run("delayResolve", { id: x.id, status: "refused" })} className="flex-1 px-3 py-2 rounded-full text-xs font-black bg-white text-[#111827] border border-[var(--line)]">❌ Refuser</button>
+                          </div>
+                        </div>
+                      ))}
+                      </div>
                     );
                   })}
                 </div>

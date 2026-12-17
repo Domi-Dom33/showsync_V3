@@ -206,6 +206,7 @@ function startTest(now) {
   // Show test : répétition aux délais réels (tops « avant le show » ignorés). Le temps reste figé au début du show
   // jusqu'à ce que le Chef lance un top : l'heure du show saute alors à ce top et les suivants se recalent dessus.
   if (db.rt.paused) setPaused(false, now);
+  db.rt.delays = [];
   const prog = buildTops().filter((t) => !t.pre && !t.free);
   const first = prog.length ? prog[0].offset : 0;
   test = { real: true, anchor: now - first * 1000, fired: {}, skipped: {}, launched: null, done: {}, standby: {} };
@@ -484,7 +485,8 @@ function act(action, a, from) {
       if (!d || d.status !== 'pending') return { ok: false };
       d.status = a.status === 'accepted' ? 'accepted' : 'refused';
       d.resolvedAt = now;
-      if (d.status === 'accepted') { const t = byId(d.topId); if (t) shiftFrom(tops, t.index, d.sec * 1000); if (rt.hold && t && rt.hold.index >= t.index) rt.hold.start += d.sec * 1000; }
+      if (d.status === 'accepted' && test) test.anchor += d.sec * 1000; // en test : l'heure du show recule d'autant
+      else if (d.status === 'accepted') { const t = byId(d.topId); if (t) shiftFrom(tops, t.index, d.sec * 1000); if (rt.hold && t && rt.hold.index >= t.index) rt.hold.start += d.sec * 1000; }
       break;
     }
     case 'selectShow': {
