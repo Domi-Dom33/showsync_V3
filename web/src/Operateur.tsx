@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import {
-  useShowSync, ShowState, Top, POSTES, DELAY_OPTIONS, nowEff, effTarget, diffSec, isHeld, isPendingTop,
+  useShowSync, ShowState, Top, POSTES, DELAY_OPTIONS, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
   fmtCountdown, fmtNegative, fmtHM, fmtClock, cellStyle, alertFor, QUALITY_UI, lsGet, lsSet,
 } from "./lib/core";
 
@@ -107,7 +107,8 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   // GO TOP : le dernier top lancé pour mon poste tant que je n'ai pas fait « TOP FAIT », sinon mon prochain top.
   const firedMine = tops.filter((t) => st.fired[t.id]).sort((a, b) => st.fired[b.id] - st.fired[a.id]);
   const lastFired = firedMine[0];
-  const pending = tops.filter((t) => isPendingTop(t, st));
+  const pending = tops.filter((t) => !t.free && isPendingTop(t, st));
+  const freeWaiting = tops.filter((t) => isFreeWaiting(t, st)); // donnés au signal du Chef, sans compte à rebours
   const go: Top | undefined = lastFired && !doneByMe(lastFired) ? lastFired : pending[0];
   const goLaunched = !!(go && st.fired[go.id]);
   const goDiff = go ? (goLaunched ? -Math.floor((ne - st.fired[go.id]) / 1000) : d(go)) : 0;
@@ -171,11 +172,11 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
           </div>
           {!goLaunched && !goHeld && alertFor(goDiff) === "3min" && <div className="mt-4 rounded-xl bg-yellow-100 border border-yellow-400 text-yellow-900 px-4 py-3 font-bold text-sm sm:text-base">⚠ Dans 3 min — prépare-toi</div>}
           {!goLaunched && !goHeld && alertFor(goDiff) === "1min" && <div className="mt-4 rounded-xl bg-orange-100 border border-orange-400 text-orange-900 px-4 py-3 font-bold text-sm sm:text-base">🔶 Dans 1 min — prêt ?</div>}
-          <div className="mt-4 flex flex-wrap items-end gap-x-4 gap-y-1">
+          {go.free ? <p className="mt-4 text-sm font-bold text-[var(--muted)]">Top sans temps, donné par le Chef à {fmtHM(st.fired[go.id], tz)}</p> : <div className="mt-4 flex flex-wrap items-end gap-x-4 gap-y-1">
             <span className="mono text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)]">{realHM(go)}</span>
             <span className="mono text-sm font-bold px-2 py-1 rounded border" style={cellStyle(goDiff, test)}>{liveHM(go)}</span>
             <span className="text-xs text-[var(--muted)]">heure prévue en gris · heure du top en couleur</span>
-          </div>
+          </div>}
           <h3 className="text-[clamp(26px,5vw,40px)] font-black leading-tight mt-3 [overflow-wrap:anywhere]">{go.title}</h3>
           <p className="text-sm sm:text-base text-[var(--muted)] mt-2 [overflow-wrap:anywhere]">{go.note ? `${go.note} · ` : ""}Poste : {poste} · {go.owner}</p>
           {goHeld ? (
@@ -191,7 +192,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
           ) : goLaunched ? (
             <div className="mt-5 text-center rounded-xl bg-[var(--accent)] text-white py-5 px-3">
               <div className="font-black leading-none" style={{ fontSize: "clamp(40px,9vw,72px)" }}>🔴 GO TOP !</div>
-              <p className="mono font-black tabular-nums mt-2" style={{ fontSize: "clamp(28px,6vw,48px)" }}>{fmtNegative(goDiff)}</p>
+              {!go.free && <p className="mono font-black tabular-nums mt-2" style={{ fontSize: "clamp(28px,6vw,48px)" }}>{fmtNegative(goDiff)}</p>}
               <p className="mt-2 text-sm font-bold">TOP LANCÉ — À TOI !</p>
             </div>
           ) : (
@@ -205,8 +206,23 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
           <p className="mt-2 text-xs text-[var(--muted)]">Standby : {standbyOk(go) ? "✅ donné" : (st.missing[go.id] || []).includes(poste) ? `❌ manquant${st.settings.requireStandby ? " — le Chef reprend la main" : ""}` : "⏳ en attente"}</p>
           {goHeld && st.hold?.reason === "standby" && <p className="mt-1 text-xs font-bold text-red-600 flex items-center gap-1"><AlertTriangle size={13} /> Standby manquant : le Chef a repris la main.</p>}
         </article>
-      ) : (
+      ) : freeWaiting.length === 0 && (
         <p className="bg-white rounded-2xl border border-[var(--line)] p-5 text-sm">Aucun top pour le poste {poste}.</p>
+      )}
+
+      {freeWaiting.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="font-extrabold text-lg pt-2">📣 Au signal du Chef</h3>
+          {freeWaiting.map((t) => (
+            <article key={t.id} className="bg-emerald-50 rounded-xl border border-emerald-200 p-3 sm:p-4 shadow-sm flex flex-wrap items-center gap-3">
+              <div className="min-w-[160px] flex-1">
+                <p className="font-extrabold leading-tight [overflow-wrap:anywhere]">{t.title}</p>
+                <p className="text-xs text-[var(--muted)] mt-1 [overflow-wrap:anywhere]">{t.noHour ? "Sans temps" : `Sans temps · vers ${realHM(t)}`}{t.note ? ` · ${t.note}` : ""} · {t.owner}</p>
+              </div>
+              <button onClick={() => run("standby", { topId: t.id }, "STANDBY envoyé au Chef.")} disabled={standbyOk(t)} className={`shrink-0 px-4 py-2.5 rounded-full text-sm font-black ${standbyOk(t) ? "bg-emerald-100 text-emerald-700" : "bg-emerald-600 hover:bg-emerald-700 text-white"}`}>{standbyOk(t) ? "✅ STANDBY" : "STANDBY"}</button>
+            </article>
+          ))}
+        </div>
       )}
 
       {following.length > 0 && (
@@ -244,7 +260,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
           {finished.map((t) => (
             <article key={t.id} className="bg-white rounded-xl border border-[var(--line)] p-3 sm:p-4 opacity-75">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="mono text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)]">{realHM(t)}</span>
+                <span className="mono text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)]">{t.free ? fmtHM(st.fired[t.id], tz) : realHM(t)}</span>
                 <p className="font-extrabold leading-tight flex-1 min-w-[160px] [overflow-wrap:anywhere]">{t.title}</p>
                 <span className={`text-xs font-black px-3 py-1.5 rounded-full ${doneByMe(t) ? "bg-emerald-100 text-emerald-700" : st.skipped[t.id] ? "bg-[var(--surface-2)] text-[var(--muted)]" : "bg-red-100 text-red-700"}`}>{doneByMe(t) ? "✅ TOP FAIT" : st.skipped[t.id] ? "Passé" : "Lancé"}</span>
                 {st.fired[t.id] && !doneByMe(t) && <button onClick={() => run("done", { topId: t.id })} className="px-3 py-1.5 rounded-full text-xs font-black bg-[#111827] text-white">TOP FAIT</button>}

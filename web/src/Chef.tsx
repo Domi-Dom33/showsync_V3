@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, Square, Clock3, Radio, Plus, Trash2, Maximize, Volume2, AlertTriangle, Download, Upload, RotateCcw } from "lucide-react";
 import {
-  useShowSync, ShowState, Top, POSTES, nowEff, effTarget, diffSec, isHeld, isPendingTop,
+  useShowSync, ShowState, Top, POSTES, nowEff, effTarget, diffSec, isHeld, isPendingTop, isFreeWaiting,
   fmtCountdown, fmtHMSS, fmtChrono, fmtHM, fmtClock, cellStyle, alertFor, QUALITY_UI, posteQuality,
 } from "./lib/core";
 
@@ -46,6 +46,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const [newTime, setNewTime] = useState("20:06");
   const [newTitle, setNewTitle] = useState("");
   const [newOwner, setNewOwner] = useState("Régie son");
+  const [newFree, setNewFree] = useState(false);
 
   const run = async (action: string, args: any = {}, okText?: string) => {
     const r = await act(action, args);
@@ -74,9 +75,12 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const displayStart = st.show.start;
   const prog = tops.filter((t) => !t.pre);
   const pre = tops.filter((t) => t.pre);
-  const totalDur = prog.reduce((a, p) => a + p.duration, 0);
+  const timed = prog.filter((t) => !t.free); // conduite minutée (timeline, durée)
+  const freeWaiting = tops.filter((t) => isFreeWaiting(t, st) && !(test && t.pre));
+  const giveTop = (t: Top) => run("launch", { topId: t.id }, `Top donné : ${t.title}`);
+  const totalDur = timed.reduce((a, p) => a + p.duration, 0);
 
-  const departTop = tops.find((t) => /TOP D[ÉE]PART/i.test(t.title)) || prog[0];
+  const departTop = tops.find((t) => !t.free && /TOP D[ÉE]PART/i.test(t.title)) || timed[0];
   const departPending = departTop && isPendingTop(departTop, st);
   const diffStart = departTop ? d(departTop) : 0;
   const chronoSec = st.chronoStart ? Math.floor((ne - st.chronoStart) / 1000) : 0;
@@ -90,7 +94,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   const missingNext = nextTop ? (st.missing[nextTop.id] || []).filter((op) => !st.standby[nextTop.id]?.[op]) : [];
   const allOkNext = nextTop ? nextTop.operators.every((op) => st.standby[nextTop.id]?.[op]) : false;
   const pendingDelays = (st.delays || []).filter((x) => x.status === "pending");
-  const upcoming = nextTop ? tops.filter((t) => t.index > nextTop.index && isPendingTop(t, st)).slice(0, 8) : [];
+  const upcoming = nextTop ? tops.filter((t) => t.index > nextTop.index && !t.free && isPendingTop(t, st)).slice(0, 8) : [];
   const clients = st.clients || { count: 0, chef: 0, operateurs: 0, postes: {} };
   const qUi = QUALITY_UI[quality];
   const zones = st.zones || [];
@@ -136,7 +140,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
   async function addTop(e: React.FormEvent) {
     e.preventDefault();
     if (!newTitle.trim()) { setMsg({ kind: "err", text: "Indique un titre pour ajouter ce top." }); return; }
-    const r = await run("addTop", { time: newTime, title: newTitle.trim(), owner: newOwner }, "Top ajouté et enregistré sur le serveur.");
+    const r = await run("addTop", { time: newTime, title: newTitle.trim(), owner: newOwner, free: newFree }, "Top ajouté et enregistré sur le serveur.");
     if (r.ok) setNewTitle("");
   }
 
@@ -205,8 +209,6 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </div>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : à T-10, si un poste concerné n'a pas donné son standby, le Chef reprend la main. Décoché : les tops partent sans vérification."><input type="checkbox" checked={st.settings.requireStandby} onChange={(e) => run("setting", { key: "requireStandby", value: e.target.checked })} /> ⏺ Standby obligatoire</label>
               <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold bg-white border border-[var(--line)]" title="Coché : le show ne part pas seul à l'heure prévue. Tu lances le 1er top à la main (à l'heure voulue, même en retard), tout le show se cale dessus et les tops suivants repartent en AUTO. Décoché : comportement normal du jour J."><input type="checkbox" checked={st.settings.manualStart} onChange={(e) => run("setting", { key: "manualStart", value: e.target.checked })} /> 🕐 Départ manuel</label>
-
-              <button onClick={() => run("testReal")} className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-full border ${st.testReal ? "bg-[var(--accent)] text-white border-[var(--accent)]" : "bg-white border-[var(--line)]"}`}>{st.testReal ? "🔴 TEST TEMPS RÉELS - ARRÊTER" : "⏱️ TEST AUX TEMPS RÉELS"}</button>
             </div>
             <div className="ml-auto flex flex-nowrap items-center gap-2">
               <button onClick={toggleFullscreen} className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-full bg-[var(--surface-2)] border border-[var(--line)] hover:bg-white"><Maximize size={14} /> {fullscreen ? "Quitter plein écran" : "Plein écran"}</button>
@@ -216,7 +218,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               </div>
             </div>
           </div>
-          {launchedTop && st.fired[launchedTop.id] && <div className="bg-[var(--accent)] text-white text-center text-sm font-bold py-1.5 px-3">● TOP LANCÉ — {launchedTop.title} · {fmtHM(st.launched!.at, tz)} · {test ? "TEST" : st.mode === "auto" ? "AUTO" : "CHEF"}</div>}
+          {launchedTop && st.fired[launchedTop.id] && <div className="bg-[var(--accent)] text-white text-center text-sm font-bold py-1.5 px-3">● TOP LANCÉ — {launchedTop.title} · {fmtHM(st.launched!.at, tz)} · {test ? "TEST" : st.mode === "auto" && !launchedTop.free ? "AUTO" : "CHEF"}</div>}
           {test && <div className="bg-[#ffb020] text-black text-center text-sm font-bold py-1.5 px-3">🧪 SHOW TEST — les tops partent avec les délais prévus du show, à partir de maintenant (tops avant-show ignorés)</div>}
           {syncBanner && <div className="bg-emerald-600 text-white text-center text-sm font-bold py-1.5 px-3">✅ Synchro envoyée — tout le monde synchronisé à {fmtClock(st.lastSync!.at, tz)}</div>}
           {msg && <div className={`text-center text-sm font-bold py-1.5 px-3 ${msg.kind === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>{msg.text}</div>}
@@ -261,6 +263,27 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             <p className="mt-3 text-xs text-[var(--muted)]">Chrono du show : <span className="mono font-bold text-[var(--ink)]">{chronoLabel}</span> · Jaune = test · Orange = à 1 min · Rouge = à 10 s · Alertes à 3 min et 1 min</p>
           </div>
 
+          {freeWaiting.length > 0 && (
+            <div className="bg-white rounded-2xl border border-emerald-300 shadow-sm p-4 sm:p-5">
+              <h2 className="font-extrabold">📣 Tops sans temps ({freeWaiting.length})</h2>
+              <p className="text-xs text-[var(--muted)] mt-0.5">Tu les donnes quand tu veux. Le reste du show ne bouge pas.</p>
+              <div className="mt-3 grid gap-2">
+                {freeWaiting.map((t) => {
+                  const ready = t.operators.filter((op) => st.standby[t.id]?.[op]);
+                  return (
+                    <div key={t.id} className="flex flex-wrap items-center gap-3 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5">
+                      <div className="flex-1 min-w-[180px]">
+                        <p className="font-bold text-sm [overflow-wrap:anywhere]">{t.noHour ? "" : `Vers ${realHM(t)} · `}{t.title}</p>
+                        <p className="text-xs text-[var(--muted)] [overflow-wrap:anywhere]">{t.operators.join(", ")} · standby {ready.length}/{t.operators.length}</p>
+                      </div>
+                      <button onClick={() => giveTop(t)} className="px-4 py-3 rounded-full text-sm font-black bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap">📣 DONNER LE TOP</button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {pendingDelays.length > 0 && (
             <div className="bg-white rounded-2xl border border-amber-300 shadow-sm p-4 sm:p-5">
               <h2 className="font-extrabold">⏳ Demandes de temps en attente ({pendingDelays.length})</h2>
@@ -281,13 +304,14 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
               const diff = d(p); const active = selectedId === p.id; const isNext = nextTop?.id === p.id;
               return (
                 <div key={p.id} onClick={() => setSelectedId(p.id)} className={`text-left bg-white rounded-xl border p-3.5 shadow-sm cursor-pointer hover:border-[var(--accent)] ${active || isNext ? "border-[var(--accent)] ring-2 ring-red-100" : "border-[var(--line)]"}`}>
-                  <div className="flex justify-between items-center gap-2"><span className="mono font-bold text-lg">{realHM(p)}</span><span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${isNext ? "bg-[var(--accent)] text-white" : "bg-[var(--surface-2)]"}`}>{st.fired[p.id] ? "LANCÉ" : st.skipped[p.id] ? "PASSÉ" : isNext ? "PROCHAIN" : "À VENIR"}</span></div>
+                  <div className="flex justify-between items-center gap-2"><span className="mono font-bold text-lg">{p.noHour ? "—" : realHM(p)}</span><span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${isNext ? "bg-[var(--accent)] text-white" : "bg-[var(--surface-2)]"}`}>{st.fired[p.id] ? "LANCÉ" : p.free ? "SANS TEMPS" : st.skipped[p.id] ? "PASSÉ" : isNext ? "PROCHAIN" : "À VENIR"}</span></div>
                   <p className="font-bold mt-2 leading-tight [overflow-wrap:anywhere]">{p.title}</p>
                   <p className="text-xs text-[var(--muted)] mt-1">{p.owner} · {p.note}</p>
                   <div className="mt-2">{delayBadge(p.id)}</div>
                   <div className="mt-2 flex items-center justify-between gap-2">
-                    <p className="mono text-sm font-semibold inline-block px-2 py-1 rounded border" style={cellStyle(diff, test)}>{isPendingTop(p, st) ? `dans ${isHeld(p, st) ? "T-10" : fmtCountdown(diff)}` : "—"}</p>
-                    {isPendingTop(p, st) && !test && <button onClick={(e) => { e.stopPropagation(); run("launch", { topId: p.id }); }} className="text-[11px] font-black px-2.5 py-1.5 rounded-full bg-[#111827] text-white whitespace-nowrap">▶ Lancer ce top</button>}
+                    <p className="mono text-sm font-semibold inline-block px-2 py-1 rounded border" style={cellStyle(p.free ? 9999 : diff, test && !p.free)}>{p.free ? "au signal" : isPendingTop(p, st) ? `dans ${isHeld(p, st) ? "T-10" : fmtCountdown(diff)}` : "—"}</p>
+                    {p.free && isFreeWaiting(p, st) && !test && <button onClick={(e) => { e.stopPropagation(); giveTop(p); }} className="text-[11px] font-black px-2.5 py-1.5 rounded-full bg-emerald-600 text-white whitespace-nowrap">📣 Donner le top</button>}
+                    {!p.free && isPendingTop(p, st) && !test && <button onClick={(e) => { e.stopPropagation(); run("launch", { topId: p.id }); }} className="text-[11px] font-black px-2.5 py-1.5 rounded-full bg-[#111827] text-white whitespace-nowrap">▶ Lancer ce top</button>}
                   </div>
                 </div>
               );
@@ -297,7 +321,7 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
           <div className="bg-white rounded-2xl border border-[var(--line)] shadow-sm overflow-hidden">
             <div className="p-4 sm:p-5 pb-3 flex flex-wrap justify-between gap-2 items-center">
               <div><h2 className="text-lg sm:text-xl font-extrabold">Programme du show</h2><p className="text-xs text-[var(--muted)] mt-0.5">Heure prévue en gris, heure {st.settings.showReal ? "réelle (avec décalages)" : "test"} en couleur. « Lancer ce top » re-time le top à maintenant et décale les suivants du retard.</p></div>
-              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--line)]">{prog.length} tops · {Math.round(totalDur / 60)} min</span>
+              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--line)]">{timed.length} tops{prog.length > timed.length ? ` + ${prog.length - timed.length} sans temps` : ""} · {Math.round(totalDur / 60)} min</span>
             </div>
             <div className="divide-y divide-[var(--line)]">
               {prog.map((p) => {
@@ -306,16 +330,17 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
                   <div key={p.id} onClick={() => setSelectedId(p.id)} className={`px-4 sm:px-5 py-3.5 flex flex-wrap items-center gap-3 cursor-pointer ${active || isNext ? "bg-red-50/80 border-l-4 border-l-[var(--accent)]" : ""} ${!pend ? "opacity-70" : ""}`}>
                     <span className="w-2.5 h-10 rounded-full shrink-0" style={{ background: p.color }} />
                     <div className="min-w-[150px] flex-1">
-                      <p className="font-bold leading-tight [overflow-wrap:anywhere]">{p.title} {p.custom && <span className="text-[11px] bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full ml-1">ajouté</span>}{statusBadge(p)}</p>
-                      <p className="text-xs text-[var(--muted)]">{p.owner}{p.note ? ` · ${p.note}` : ""} · {p.operators.join(", ")} · {Math.round(p.duration)} s</p>
+                      <p className="font-bold leading-tight [overflow-wrap:anywhere]">{p.title} {p.custom && <span className="text-[11px] bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full ml-1">ajouté</span>}{p.free && <span className="text-[11px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full ml-1">sans temps</span>}{statusBadge(p)}</p>
+                      <p className="text-xs text-[var(--muted)]">{p.owner}{p.note ? ` · ${p.note}` : ""} · {p.operators.join(", ")}{p.free ? "" : ` · ${Math.round(p.duration)} s`}</p>
                       <div className="mt-1">{delayBadge(p.id)}</div>
                     </div>
-                    <div className="flex items-center gap-2 sm:gap-3">
+                    {p.free ? (!p.noHour && <span className="text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)] text-[var(--muted)]">vers <span className="mono">{realHM(p)}</span></span>) : <div className="flex items-center gap-2 sm:gap-3">
                       <span className="mono text-sm px-2 py-1 rounded bg-[var(--surface-2)] border border-[var(--line)]">{realHM(p)}</span>
                       <span className="mono text-sm font-bold px-2 py-1 rounded border" style={cellStyle(diff, test)}>{liveLabel(p)}</span>
                       <span className={`mono text-sm font-bold min-w-[72px] text-center ${diff <= 10 && diff >= 0 ? "text-[var(--accent)]" : ""}`}>{pend ? (isHeld(p, st) ? "T-10" : fmtCountdown(diff)) : "—"}</span>
-                    </div>
-                    {pend && !test && <button onClick={(e) => { e.stopPropagation(); run("launch", { topId: p.id }); }} className="text-xs font-black px-3 py-2 rounded-full bg-[#111827] text-white whitespace-nowrap">▶ Lancer ce top</button>}
+                    </div>}
+                    {p.free && pend && <button onClick={(e) => { e.stopPropagation(); giveTop(p); }} className="text-xs font-black px-3 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap">📣 Donner le top</button>}
+                    {!p.free && pend && !test && <button onClick={(e) => { e.stopPropagation(); run("launch", { topId: p.id }); }} className="text-xs font-black px-3 py-2 rounded-full bg-[#111827] text-white whitespace-nowrap">▶ Lancer ce top</button>}
                     {p.custom && <button onClick={(e) => { e.stopPropagation(); run("deleteTop", { id: p.id }, "Top supprimé."); }} aria-label={`Supprimer ${p.title}`} className="p-2 rounded-full border border-[var(--line)] hover:bg-red-50"><Trash2 size={15} /></button>}
                   </div>
                 );
@@ -324,25 +349,26 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             <form onSubmit={addTop} className="p-4 sm:p-5 bg-[var(--surface-2)] border-t border-[var(--line)]">
               <p className="font-bold text-sm mb-2 flex items-center gap-1.5"><Plus size={16} /> Ajouter un top</p>
               <div className="flex flex-wrap gap-2">
-                <label className="flex-1 min-w-[110px]"><span className="text-xs text-[var(--muted)]">Heure</span><input type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
+                <label className="flex-1 min-w-[110px]"><span className="text-xs text-[var(--muted)]">{newFree ? "Vers (facultatif)" : "Heure"}</span><input type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
                 <label className="flex-[2] min-w-[160px]"><span className="text-xs text-[var(--muted)]">Titre</span><input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Ex. Son 5 · Titre" className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
                 <label className="flex-1 min-w-[130px]"><span className="text-xs text-[var(--muted)]">Responsable / poste</span><input value={newOwner} onChange={(e) => setNewOwner(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-lg border border-[var(--line)] bg-white" /></label>
                 <button className="self-end bg-[var(--accent)] text-white px-4 py-2.5 rounded-full text-sm font-bold">Ajouter</button>
               </div>
+              <label className="mt-2 inline-flex items-center gap-2 text-sm font-bold cursor-pointer"><input type="checkbox" checked={newFree} onChange={(e) => setNewFree(e.target.checked)} className="w-4 h-4" /> Sans temps <span className="font-normal text-xs text-[var(--muted)]">pas de compte à rebours, tu donnes le top quand tu veux</span></label>
               <p className="text-[11px] text-[var(--muted)] mt-1">Enregistré sur le serveur : Chef et Opérateurs voient la même version.</p>
             </form>
           </div>
 
           <div className="bg-white rounded-2xl border border-[var(--line)] shadow-sm p-4 sm:p-5">
-            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline</h2><span className="text-xs text-[var(--muted)]">{prog[0] ? liveHM(prog[0]) : displayStart} → {prog[prog.length - 1] ? liveHM(prog[prog.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
+            <div className="flex justify-between items-center gap-2"><h2 className="font-extrabold">Timeline</h2><span className="text-xs text-[var(--muted)]">{timed[0] ? liveHM(timed[0]) : displayStart} → {timed[timed.length - 1] ? liveHM(timed[timed.length - 1]) : displayStart}{st.settings.boucans ? " · Boucans 2026" : ""}</span></div>
             <div className="mt-4 flex h-16 sm:h-20 rounded-xl overflow-hidden border border-[var(--line)]">
-              {prog.map((p) => (
+              {timed.map((p) => (
                 <button key={p.id} onClick={() => setSelectedId(p.id)} title={p.title} className={`relative flex items-center justify-center text-white text-[11px] sm:text-xs font-bold px-1 ${selectedId === p.id || nextTop?.id === p.id ? "ring-2 ring-inset ring-black/40" : ""} ${!isPendingTop(p, st) ? "opacity-60" : ""}`} style={{ flexGrow: p.duration, background: p.color }}>
                   <span className="[overflow-wrap:anywhere] leading-tight">{p.title.split("·")[0]}</span>
                 </button>
               ))}
             </div>
-            <div className="mt-2 flex flex-wrap gap-3 text-xs text-[var(--muted)]">{prog.map((p) => <span key={p.id} className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: p.color }} /> {p.title}</span>)}</div>
+            <div className="mt-2 flex flex-wrap gap-3 text-xs text-[var(--muted)]">{timed.map((p) => <span key={p.id} className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: p.color }} /> {p.title}</span>)}</div>
           </div>
         </section>
 
@@ -498,12 +524,12 @@ function ShowsMenu({ st, run, close }: { st: ShowState; run: (a: string, b?: any
 }
 
 /* ----------------------- EDIT : éditer le show sans télécharger ----------------------- */
-type DraftTop = { id: string; time: string; title: string; owner: string; duration: number; color: string; note: string; operators: string[] };
+type DraftTop = { id: string; time: string; title: string; owner: string; duration: number; color: string; note: string; operators: string[]; free: boolean; noHour: boolean };
 function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any, ok?: string) => Promise<any>; close: () => void }) {
   const s = st.showDef || {};
   const toDraft = (list: any[]): DraftTop[] => (list || []).map((p: any) => {
     const t = st.tops.find((x) => x.id === p.id);
-    return { id: p.id, time: t ? fmtHM(t.base, st.tz) : st.show.start, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
+    return { id: p.id, time: p.noHour ? "" : t ? fmtHM(t.base, st.tz) : st.show.start, free: !!p.free, noHour: !!p.noHour, title: p.title, owner: p.owner, duration: p.duration, color: p.color, note: p.note || "", operators: p.operators || [] };
   });
   const [name, setName] = useState<string>(s.name || "");
   const [dateLabel, setDateLabel] = useState<string>(s.dateLabel || "");
@@ -521,7 +547,7 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
   };
   const row = (p: DraftTop, idx: number, onUpd: (id: string, patch: Partial<DraftTop>) => void, onDel: (() => void) | null) => (
     <div key={p.id} className="grid gap-2 sm:grid-cols-[100px_1fr_140px_80px] items-end rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
-      <label className="block"><span className="text-xs text-[var(--muted)]">Heure</span><input type="time" value={p.time} onChange={(e) => onUpd(p.id, { time: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
+      <label className="block"><span className="text-xs text-[var(--muted)]">{p.free ? "Vers (facultatif)" : "Heure"}</span><input type="time" value={p.time} onChange={(e) => onUpd(p.id, { time: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <label className="block min-w-0"><span className="text-xs text-[var(--muted)]">Top</span><input value={p.title} onChange={(e) => onUpd(p.id, { title: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <label className="block"><span className="text-xs text-[var(--muted)]">Responsable</span><input value={p.owner} onChange={(e) => onUpd(p.id, { owner: e.target.value })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
       <label className="block"><span className="text-xs text-[var(--muted)]">Durée (s)</span><input type="number" min={5} value={p.duration} onChange={(e) => onUpd(p.id, { duration: Number(e.target.value) })} className="w-full mt-1 px-2 py-2 rounded-lg border border-[var(--line)] bg-white" /></label>
@@ -529,6 +555,7 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
         <span className="text-[11px] text-[var(--muted)] mr-1">Postes :</span>
         {POSTES.map((op) => { const on = p.operators.includes(op); return <button key={op} type="button" onClick={() => onUpd(p.id, { operators: on ? p.operators.filter((x) => x !== op) : [...p.operators, op] })} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? "bg-[#111827] text-white border-[#111827]" : "bg-white border-[var(--line)]"}`}>{op}</button>; })}
         {onDel && <button type="button" onClick={onDel} className="ml-auto px-3 py-1.5 rounded-full text-xs font-bold bg-white border border-[var(--line)] hover:bg-red-50">Supprimer</button>}
+        <label className="w-full inline-flex items-center gap-2 text-xs font-bold cursor-pointer"><input type="checkbox" checked={p.free} onChange={(e) => onUpd(p.id, { free: e.target.checked, ...(!e.target.checked && !p.time ? { time: start } : {}) })} /> Sans temps <span className="font-normal text-[var(--muted)]">pas de compte à rebours, donné à la main</span></label>
         <span className="text-[11px] text-[var(--muted)] w-full">Top {idx + 1}</span>
       </div>
     </div>
@@ -548,7 +575,7 @@ function EditModal({ st, run, close }: { st: ShowState; run: (a: string, b?: any
           </div>
           <h3 className="font-extrabold mt-5">Avant le show ({pre.length})</h3>
           <div className="mt-2 grid gap-2">{pre.map((p, i) => row(p, i, updPre, () => setPre((l) => l.filter((x) => x.id !== p.id))))}</div>
-          <div className="mt-5 flex flex-wrap justify-between gap-2 items-center"><h3 className="font-extrabold">Tops du show ({prog.length})</h3><button onClick={() => setProg((l) => [...l, { id: `edit-${Date.now()}`, time: start, title: "Nouveau top", owner: "Régie son", duration: 90, color: "#7c3aed", note: "", operators: ["Régie"] }])} className="px-3 py-2 rounded-full text-sm font-bold bg-[#111827] text-white">+ Ajouter un top</button></div>
+          <div className="mt-5 flex flex-wrap justify-between gap-2 items-center"><h3 className="font-extrabold">Tops du show ({prog.length})</h3><button onClick={() => setProg((l) => [...l, { id: `edit-${Date.now()}`, time: start, title: "Nouveau top", owner: "Régie son", duration: 90, color: "#7c3aed", note: "", operators: ["Régie"], free: false, noHour: false }])} className="px-3 py-2 rounded-full text-sm font-bold bg-[#111827] text-white">+ Ajouter un top</button></div>
           <div className="mt-2 grid gap-2">{prog.map((p, i) => row(p, i, updProg, () => setProg((l) => l.filter((x) => x.id !== p.id))))}{prog.length === 0 && <p className="text-sm">Aucun top — ajoute un top.</p>}</div>
           {err && <p className="mt-3 text-xs font-semibold text-red-600">{err}</p>}
           <div className="mt-4 flex flex-wrap gap-2 justify-end"><button onClick={close} className="px-4 py-2.5 rounded-full text-sm font-bold border border-[var(--line)] bg-white">Annuler</button><button onClick={save} className="px-4 py-2.5 rounded-full text-sm font-bold bg-[var(--accent)] text-white">Enregistrer les modifications</button></div>
