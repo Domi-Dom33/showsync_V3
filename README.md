@@ -46,10 +46,10 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **Répétition** : même GO SHOW que le vrai show, puis Reset pour revenir au début. (L'ancien mode « Show test » n'a plus de bouton.)
 - **Pause** fige les chronos (live et test), reprise sur le même bouton. **Stop** efface « TOP LANCÉ » (et arrête le test).
 - **Demander + de temps** (10 s → 5 min) : envoyé au Chef, qui accepte (le top et les suivants décalent) ou refuse.
-- Couleurs : jaune = test, orange = à 1 min, rouge = à 10 s. Alertes à 3 min et 1 min. Page Chef : à T-10, le top concerné et le cadre « Prochain top » clignotent en rouge. Page Opérateur (seulement les postes concernés) : clignotement orange de T-60 à T-10, rouge de T-10 au GO ; le GO se valide tout seul (AUTO ou Chef).
+- Couleurs : jaune = test, orange = à 1 min, rouge = à 10 s. Alertes à 3 min et 1 min. Page Chef : à T-10, le top concerné et le cadre « Prochain top » clignotent en rouge. Page Opérateur (seulement les postes concernés) : la fenêtre clignote en rouge de T-10 au GO ; le GO se valide tout seul (AUTO ou Chef).
 - **Page Opérateur** : deux boutons, STANDBY et DEMANDER DU TEMPS. Côté Chef, la ligne du poste clignote : vert 10 s pour un standby, orange jusqu'à la réponse pour une demande de temps.
 - **UTC** : Paris / Martinique / Martinique -1h / Martinique +1h — l'heure de début est lue dans ce fuseau.
-- **Synchronisation Serveur** (un clic, sans menu) : re-synchronise immédiatement tous les téléphones sur l'heure serveur. Voyants : vert = bien synchro, orange = décalage, rouge = déconnecté.
+- **Synchronisation Serveur** (un clic, sans menu ; aussi sur la télécommande) : re-synchronise immédiatement tous les téléphones sur l'heure serveur. Voyants : vert = bien synchro, orange = décalage, rouge = déconnecté.
 
 ## Affichage
 - **Téléphone / iPad, page Chef** : télécommande. Décompte du prochain top fixe en haut, GO SHOW / GO TOP fixe en bas, timeline (toucher un top ouvre son détail, sans rien changer au show) et les autres boutons au milieu. Aucun réglage : ils se font sur ordinateur.
@@ -63,4 +63,4 @@ cd web && npm install && npm run build   # régénère public/index.html, chef.h
 - **Couleurs** : chaque top et chaque note a la sienne (EDIT, ou fenêtre de la note) ; le texte passe en noir ou en blanc pour rester lisible.
 - **Clignotement des notes** (Chef et télécommande) : l'étiquette clignote lentement à T-60, vite de T-10 jusqu'à 8 s après son départ.
 - **Tous les temps en hh:mm:ss** ; dans la liste, prévu / réel / décompte sont à gauche du titre.
-- **Bouton STANDBY** : tant qu'il n'est pas donné, il clignote en orange à T-60 et en rouge à T-20 (fixe quand le Chef retient le top à T-10).
+- **Bouton STANDBY** : tant qu'il n'est pas donné, il clignote en orange à T-2 min et en rouge à T-20 (fixe quand le Chef retient le top à T-10).

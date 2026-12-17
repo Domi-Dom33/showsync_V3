@@ -125,13 +125,13 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const goDiff = go ? (goLaunched ? -Math.floor((ne - st.fired[go.id]) / 1000) : d(go)) : 0;
   const goHeld = isHeld(go, st);
   const goWindow = !!go && !goLaunched && !goHeld && !st.paused && st.started && goDiff >= 0 && goDiff <= 10;
-  // Clignotement : orange à partir de T-60, rouge de T-10 au GO ; rien tant que le Chef retient le top à T-10
-  const blink = !go || goLaunched || st.paused || !st.started ? "" : goWindow ? "blink-red" : goDiff > 10 && goDiff <= 60 ? "blink-orange" : "";
-  // Bouton STANDBY pas encore donné : orange à partir de T-60, rouge à partir de T-20. Fixe si le Chef retient le top ou en pause.
+  // La fenêtre ne clignote que pour le GO : rouge de T-10 au GO, rien tant que le Chef retient le top. Avant, c'est le bouton STANDBY qui clignote.
+  const blink = !go || goLaunched || st.paused || !st.started ? "" : goWindow ? "blink-red" : "";
+  // Bouton STANDBY pas encore donné : orange à partir de T-2 min, rouge à partir de T-20. Fixe si le Chef retient le top ou en pause.
   const sbBlink = (t: Top) => {
     if (!st.started || st.paused || standbyOk(t) || !isPendingTop(t, st) || t.free) return "";
     const n = d(t), held = isHeld(t, st);
-    return n < 0 || n > 60 ? "" : `${n <= 20 ? "sb-red" : "sb-orange"}${held ? " sb-still" : ""}`;
+    return n < 0 || n > 120 ? "" : `${n <= 20 ? "sb-red" : "sb-orange"}${held ? " sb-still" : ""}`;
   };
   const following = pending.filter((t) => t.id !== go?.id);
   const finished = tops.filter((t) => t.id !== go?.id && (st.fired[t.id] || st.skipped[t.id]));

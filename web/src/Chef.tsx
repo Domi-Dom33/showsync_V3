@@ -431,7 +431,9 @@ function ChefScreen({ st, sync }: { st: ShowState; sync: ReturnType<typeof useSh
             </div>
           </div>
           {freeCard}
-          <div className="rounded-2xl bg-[#111827] text-white p-3">{modeButtons}{toolButtons}</div>
+          <div className="rounded-2xl bg-[#111827] text-white p-3">{modeButtons}{toolButtons}
+            <button data-sync onClick={() => run("sync")} className={`mt-3 w-full py-3 rounded-full text-sm font-bold ${st.lastSync && now - st.lastSync.at < 8000 ? "bg-emerald-600 text-white" : "bg-white/10"}`}>{st.lastSync && now - st.lastSync.at < 8000 ? "✅ Synchro envoyée à tous" : "🔄 Synchroniser"}</button>
+          </div>
         </div>
       </main>
       {/* FIXE EN BAS : GO SHOW / GO TOP */}
