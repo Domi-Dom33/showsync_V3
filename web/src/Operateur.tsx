@@ -108,9 +108,13 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const cur = st.go ? null : st.current;
   const dead = !!cur?.deadAt && ne >= cur.deadAt; // temps mort : rien jusqu'au prochain top
   const elapsed = cur ? Math.max(0, Math.floor((ne - cur.at) / 1000)) : 0;
-  const finLeft = cur ? Math.ceil((cur.endAt - ne) / 1000) : 0;
   const finGiven = !!cur?.fin[poste];
-  const finAsk = !!cur && cur.need.includes(poste) && !finGiven && st.hold?.by !== poste && finLeft <= 60 && (elapsed >= 8 || finLeft <= 10);
+  // FIN OK à donner : top en cours (1 min avant sa fin prévue), note ou top sans temps (dès son départ)
+  const myEnds = st.go ? [] : (st.ends || []).filter((e) => {
+    if (e.by !== poste || e.done || (st.hold?.by === poste && e.auto)) return false;
+    const left = e.endAt === null ? null : Math.ceil((e.endAt - ne) / 1000);
+    return left === null || (left <= 60 && (ne - e.at >= 8000 || left <= 10));
+  });
   const lead = (t: Top) => t.goBy || t.goFin; // qui donne le GO de ce top
   const standbyOk = (t: Top) => !!st.standby[t.id]?.[poste];
 
@@ -143,7 +147,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const sbLabel = (t: Top, long: boolean) => (solo(t) ? "✅ PART TOUT SEUL" : standbyOk(t) ? (long ? "✅ STANDBY DONNÉ" : "✅ STANDBY") : "STANDBY");
   const soloNote = (t: Top) => lead(t) === poste && !st.fired[t.id] && (solo(t)
     ? <button data-reprendre onClick={() => run("standbyOff", { topId: t.id }, "Tu as repris la main : le top attendra ton GO à T-10.")} className="mt-2 w-full py-3 rounded-2xl text-sm font-black bg-white border border-[var(--line)]">↩ Reprendre la main (arrêt à T-10)</button>
-    : <p className="mt-2 text-xs font-bold text-[var(--muted)]">{t.prevFin ? `Il part tout seul si ${t.prevFin.by === poste ? "tu donnes" : `${t.prevFin.by} donne`} le FIN OK de « ${t.prevFin.title} »${t.prevFin.by === poste ? " ou ton STANDBY ici" : ""}${t.goBy && t.prevFin.by !== poste ? " et toi ton STANDBY" : ""}. Sinon il s'arrête à T-10 et attend ton GO.` : "Avec ton STANDBY, il part tout seul à l'heure. Sans, il s'arrête à T-10 et attend ton GO."}</p>);
+    : <p className="mt-2 text-xs font-bold text-[var(--muted)]">{t.prevFins?.length ? `Il part tout seul avec ${t.prevFins.map((x) => `${x.by === poste ? "ton FIN OK" : `le FIN OK de ${x.by}`} sur « ${x.title} »`).join(" et ")}${t.prevFins.every((x) => x.by === poste) ? ", ou ton STANDBY ici" : t.goBy && !t.prevFins.some((x) => x.by === poste) ? ", et ton STANDBY" : ""}. Sinon il s'arrête à T-10 et attend ton GO.` : "Avec ton STANDBY, il part tout seul à l'heure. Sans, il s'arrête à T-10 et attend ton GO."}</p>);
   const following = pending.filter((t) => t.id !== go?.id);
   const finished = tops.filter((t) => t.id !== go?.id && (st.fired[t.id] || st.skipped[t.id]));
 
@@ -207,16 +211,16 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
           </div>
         </div>
       )}
-      {finAsk && cur && (
-        <article data-fin className="rounded-2xl border-2 border-amber-400 bg-white p-5 shadow-sm text-center">
-          <p className="text-sm font-black tracking-widest">🏁 {finLeft > 0 ? `FIN PRÉVUE DANS ${fmtHMSS(finLeft)}` : "FIN PRÉVUE — C'EST FINI ?"}</p>
-          <p className="mt-2 text-xl font-black leading-tight [overflow-wrap:anywhere]">{cur.finTitle}</p>
-          {cur.suite && <p data-suite className="mt-3 rounded-xl bg-violet-600 text-white px-3 py-2 text-sm font-black [overflow-wrap:anywhere]">⚡ Ton FIN OK lance la suite : {cur.suite}</p>}
-          {cur.auto?.poste === poste && !st.hold && <p data-auto className="mt-3 rounded-xl bg-cyan-600 text-white px-3 py-2 text-sm font-black [overflow-wrap:anywhere]">🎯 Avec ton FIN OK, « {cur.auto.title} » partira tout seul à l'heure. Ton STANDBY sur ce top marche aussi. Sans rien, il attendra ton GO.</p>}
-          <button onClick={() => run("finOk", { topId: cur.topId }, "FIN OK envoyé au Chef.")} className="mt-4 w-full py-5 rounded-2xl text-2xl font-black bg-amber-400 text-black">🏁 FIN OK</button>
-          <p className="mt-2 text-xs text-[var(--muted)]">{cur.suite ? "Appuie quand c'est vraiment fini." : "Appuie quand c'est vraiment fini : ça compte comme ton standby pour la suite."}</p>
+      {myEnds.map((e) => { const finLeft = e.endAt === null ? null : Math.ceil((e.endAt - ne) / 1000); return (
+        <article key={e.id} data-fin={e.id} className="rounded-2xl border-2 border-amber-400 bg-white p-5 shadow-sm text-center">
+          <p className="text-sm font-black tracking-widest">🏁 {finLeft === null ? <>PARTI DEPUIS <span className="mono">{fmtHMSS(Math.max(0, Math.floor((ne - e.at) / 1000)))}</span> — C'EST FINI ?</> : finLeft > 0 ? `FIN PRÉVUE DANS ${fmtHMSS(finLeft)}` : "FIN PRÉVUE — C'EST FINI ?"}</p>
+          <p className="mt-2 text-xl font-black leading-tight [overflow-wrap:anywhere]">{e.title}</p>
+          {e.suite && <p data-suite className="mt-3 rounded-xl bg-violet-600 text-white px-3 py-2 text-sm font-black [overflow-wrap:anywhere]">⚡ Ton FIN OK lance la suite : {e.suite}</p>}
+          {e.auto && !st.hold && <p data-auto className="mt-3 rounded-xl bg-cyan-600 text-white px-3 py-2 text-sm font-black [overflow-wrap:anywhere]">🎯 Avec ton FIN OK, « {e.auto} » partira tout seul à l'heure. Ton STANDBY sur ce top marche aussi. Sans rien, il attendra ton GO.</p>}
+          <button onClick={() => run("finOk", { topId: e.id }, "FIN OK envoyé au Chef.")} className="mt-4 w-full py-5 rounded-2xl text-2xl font-black bg-amber-400 text-black">🏁 FIN OK</button>
+          <p className="mt-2 text-xs text-[var(--muted)]">{e.suite || !e.auto ? "Appuie quand c'est vraiment fini." : "Appuie quand c'est vraiment fini : ça compte comme ton standby pour la suite."}</p>
         </article>
-      )}
+      ); })}
       {st.go && (
         <article className={`rounded-2xl border p-5 sm:p-6 shadow-sm text-center bg-white border-[var(--line)] ${st.paused ? "" : "blink-red"}`}>
           <p className="text-lg font-black tracking-widest">▶ GO SHOW</p>
