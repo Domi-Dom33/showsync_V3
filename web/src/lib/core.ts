@@ -196,3 +196,10 @@ export function posteQuality(p?: PosteInfo): Quality {
   if ((p.age ?? 0) > 8000 || half >= 500) return "warn";
   return "ok";
 }
+
+/* ===================== Couleurs des tops et des notes ===================== */
+export const NOTE_COLOR = "#f5b301";
+export const COLORS: [string, string][] = [["Rouge", "#e01f2d"], ["Orange", "#f97316"], ["Jaune", "#f5b301"], ["Vert", "#0f9d63"], ["Turquoise", "#0891b2"], ["Bleu", "#2563eb"], ["Violet", "#7c3aed"], ["Rose", "#db2777"], ["Gris", "#6b7280"], ["Noir", "#111827"], ["Blanc", "#e5e7eb"]];
+export const hex6 = (c: string) => (/^#[0-9a-f]{3}$/i.test(c) ? "#" + [...c.slice(1)].map((x) => x + x).join("") : /^#[0-9a-f]{6}/i.test(c) ? c.slice(0, 7) : "#7c3aed").toLowerCase();
+/** Texte noir ou blanc selon la couleur du fond, pour rester lisible. */
+export const inkOn = (c: string) => { const h = hex6(c), v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); return v[0] * 0.299 + v[1] * 0.587 + v[2] * 0.114 > 150 ? "#111827" : "#ffffff"; };

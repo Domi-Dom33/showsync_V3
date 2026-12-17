@@ -78,6 +78,8 @@ function cleanOps(arr, owner) {
   const ops = Array.isArray(arr) ? arr.filter((x) => POSTES.includes(x)) : [];
   return ops.length ? ops : opsForOwner(owner);
 }
+const isHex = (c) => /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(c || '');
+const NOTE_COLOR = '#f5b301';
 // Une note peut n'avoir aucun poste ; un top en a toujours au moins un
 const opsOf = (x, owner) => (x.mark && Array.isArray(x.operators) ? x.operators.filter((o) => POSTES.includes(o)) : cleanOps(x.operators, owner));
 function normTop(x, i, prefix, isPre) {
@@ -88,14 +90,16 @@ function normTop(x, i, prefix, isPre) {
     title: String(x.title || `${isPre ? 'Pré' : 'Top'} ${i + 1}`).slice(0, 120),
     owner,
     duration: Math.max(1, Math.round(+x.duration || (isPre ? 30 : 90))),
-    color: /^#[0-9a-fA-F]{3,8}$/.test(x.color || '') ? x.color : (isPre ? '#111827' : '#7c3aed'),
+    color: isHex(x.color) ? x.color : (isPre ? '#111827' : '#7c3aed'),
     note: String(x.note || '').slice(0, 120),
     operators: opsOf(x, owner),
     ...(Number.isInteger(x.section) && x.section >= 0 && x.section < 5 ? { section: x.section } : {}),
     ...(x.custom ? { custom: true } : {}),
     ...(isPre ? { check: isCheck(x), ...(isCheck(x) && x.noHour ? { noHour: true } : {}) } : {}),
     // Note : un vrai top (décompte, GO aux postes cochés, aucun poste possible), affiché en étiquette sur la timeline, sans bloc ni durée
+    // (markColor : couleur de l'étiquette, à part de celle du bloc, pour retrouver cette dernière si la note redevient un top)
     ...(x.mark && !isPre ? { mark: true } : {}),
+    ...(isHex(x.markColor) ? { markColor: x.markColor } : {}),
     // Top sans temps : donné à la main par le Chef, jamais de compte à rebours. noHour : même pas d'heure indicative.
     ...(x.free && !x.mark && !(isPre && isCheck(x)) ? { free: true, ...(x.noHour ? { noHour: true } : {}) } : {}),
   };
@@ -147,7 +151,7 @@ function buildTops() {
   (s.prog || []).forEach((r, j) => list.push({ r, pre: false, sec: Math.min(1 + j, 4) }));
   const tops = list
     .map(({ r, pre, sec }, k) => ({
-      id: r.id, title: r.title, owner: r.owner, note: r.note || '', color: r.color, duration: r.duration,
+      id: r.id, title: r.title, owner: r.owner, note: r.note || '', color: r.mark ? r.markColor || NOTE_COLOR : r.color, duration: r.duration,
       operators: opsOf(r, r.owner), section: Number.isInteger(r.section) ? r.section : sec,
       pre, mark: !!r.mark, custom: !!r.custom, free: !!r.free, noHour: !!r.noHour, offset: r.offset, base: start + r.offset * 1000, k,
     }))
@@ -690,7 +694,7 @@ function act(action, a, from) {
       const s = cur(), offset = offsetFromHM(a.time, s.start), m = a.id && s.prog.find((p) => p.mark && p.id === a.id);
       if (a.id && !m) return { ok: false, msg: 'Note introuvable' };
       const operators = Array.isArray(a.operators) ? a.operators.filter((o) => POSTES.includes(o)) : m ? m.operators : [];
-      if (m) { m.title = title; m.offset = offset; m.operators = operators; } else s.prog.push(normTop({ title, owner: 'Chef', mark: true, offset, operators }, s.prog.length, 'note', false));
+      if (m) { m.title = title; m.offset = offset; m.operators = operators; if (isHex(a.color)) m.markColor = a.color; } else s.prog.push(normTop({ title, owner: 'Chef', mark: true, offset, operators, markColor: a.color }, s.prog.length, 'note', false));
       s.prog.sort((x, y) => x.offset - y.offset);
       break;
     }
