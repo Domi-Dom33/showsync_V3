@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { FullscreenButton } from "./Fullscreen";
+import { AlertsButton, unsubscribe, useAlerts } from "./Alerts";
 import {
   useShowSync, ShowState, Top, POSTES, DELAY_OPTIONS, nowEff, liveAt, pauseSec, diffSec, isHeld, isPendingTop, isFreeWaiting,
   fmtCountdown, fmtHMSS, fmtNegative, fmtHM, fmtPlan, fmtClock, cellStyle, alertFor, QUALITY_UI, lsGet, lsSet,
@@ -14,7 +15,7 @@ import {
 export default function Operateur() {
   const [poste, setPoste] = useState<string | null>(() => { const p = lsGet("showsync.poste"); return p && POSTES.includes(p) ? p : null; });
   const choose = (p: string | null) => { lsSet("showsync.poste", p); setPoste(p); };
-  return poste ? <Connected key={poste} poste={poste} leave={() => choose(null)} /> : <Login onEnter={choose} />;
+  return poste ? <Connected key={poste} poste={poste} leave={() => { unsubscribe(); choose(null); }} /> : <Login onEnter={choose} />;
 }
 
 function Login({ onEnter }: { onEnter: (p: string) => void }) {
@@ -76,7 +77,7 @@ function Connected({ poste, leave }: { poste: string; leave: () => void }) {
           <span className="font-black text-base sm:text-lg px-3 py-1.5 rounded-full bg-white/10 border border-white/20">Poste : {poste}</span>
           <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-1 rounded-full border ${q.tone}`}><span aria-hidden="true">{q.dot}</span>Sync · {q.label}</span>
           <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-1 rounded-full border ${chefOk ? "bg-emerald-100 text-emerald-700 border-emerald-200" : "bg-red-100 text-red-700 border-red-200"}`}><span aria-hidden="true">{chefOk ? "🟢" : "🔴"}</span>{chefOk ? "Chef connecté" : "Chef déconnecté"}</span>
-          <div className="ml-auto flex items-center gap-2"><FullscreenButton />
+          <div className="ml-auto flex items-center gap-2"><AlertsButton poste={poste} mini /><FullscreenButton />
           <div className="text-right">
             <div className="mono text-[clamp(20px,3vw,28px)] leading-none font-bold tabular-nums">{fmtClock(now, tz)}</div>
             <div className="text-[11px] text-cyan-200 font-semibold mt-0.5">Heure serveur</div>
@@ -115,7 +116,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
     const left = e.endAt === null ? null : Math.ceil((e.endAt - ne) / 1000);
     return left === null || (left <= 60 && (ne - e.at >= 8000 || left <= 10));
   });
-  const lead = (t: Top) => t.goBy || t.goFin; // qui donne le GO de ce top
+  const lead = (t: Top) => (st.mode === "manuel" ? null : t.goBy || t.goFin); // qui donne le GO de ce top
   const standbyOk = (t: Top) => !!st.standby[t.id]?.[poste];
 
   // GO TOP : au départ du top (AUTO ou Chef), le GO se valide tout seul, reste affiché 8 s (3 s si le suivant arrive dans moins de 10 s), puis mon prochain top prend la place.
@@ -138,7 +139,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const blink = !go || goLaunched || st.paused || !st.started ? "" : goWindow || myGo ? "blink-red" : "";
   // Bouton STANDBY pas encore donné : orange à partir de T-2 min, rouge à partir de T-20. Fixe si le Chef retient le top ou en pause.
   const sbBlink = (t: Top) => {
-    if (!st.started || st.paused || standbyOk(t) || !isPendingTop(t, st) || t.free || t.chain || lead(t) === poste || !t.operators.includes(poste)) return "";
+    if (!(st.started || st.reel) || st.paused || standbyOk(t) || !isPendingTop(t, st) || t.free || (t.chain && st.mode !== "manuel") || lead(t) === poste || !t.operators.includes(poste)) return "";
     const n = d(t), held = isHeld(t, st);
     return n < 0 || n > 120 ? "" : `${n <= 20 ? "sb-red" : "sb-orange"}${held ? " sb-still" : ""}`;
   };
@@ -148,6 +149,9 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
   const soloNote = (t: Top) => lead(t) === poste && !st.fired[t.id] && (solo(t)
     ? <button data-reprendre onClick={() => run("standbyOff", { topId: t.id }, "Tu as repris la main : le top attendra ton GO à T-10.")} className="mt-2 w-full py-3 rounded-2xl text-sm font-black bg-white border border-[var(--line)]">↩ Reprendre la main (arrêt à T-10)</button>
     : <p className="mt-2 text-xs font-bold text-[var(--muted)]">{t.prevFins?.length ? `Il part tout seul avec ${t.prevFins.map((x) => `${x.by === poste ? "ton FIN OK" : `le FIN OK de ${x.by}`} sur « ${x.title} »`).join(" et ")}${t.prevFins.every((x) => x.by === poste) ? ", ou ton STANDBY ici" : t.goBy && !t.prevFins.some((x) => x.by === poste) ? ", et ton STANDBY" : ""}. Sinon il s'arrête à T-10 et attend ton GO.` : "Avec ton STANDBY, il part tout seul à l'heure. Sans, il s'arrête à T-10 et attend ton GO."}</p>);
+  // Bips : un par seconde de T-10 au GO sur mes tops (et pour tout le monde au GO SHOW), puis un long au départ
+  const goLeft = st.go && !st.paused ? Math.ceil((st.go.at - ne) / 1000) : goWindow && goDiff >= 1 ? goDiff : null;
+  useAlerts({ alerts: st.alerts || [], count: goLeft !== null && goLeft >= 1 && goLeft <= 10 ? goLeft : null, goKey: st.launched && now - st.launched.at < 3000 ? `${st.launched.id}@${st.launched.at}` : null });
   const following = pending.filter((t) => t.id !== go?.id);
   const finished = tops.filter((t) => t.id !== go?.id && (st.fired[t.id] || st.skipped[t.id]));
 
@@ -190,10 +194,12 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
         <button onClick={leave} className="px-3 py-1.5 rounded-full text-xs font-bold border border-[var(--line)] bg-white">↩ Changer de poste</button>
       </div>
       {st.mode === "manuel" ? (
-        <div className="rounded-2xl bg-red-100 border-2 border-red-400 text-red-900 px-4 py-3.5 font-black text-sm sm:text-base">✋ SHOW EN MANUEL — Le Chef a repris la main, plus en AUTO</div>
+        <div className="rounded-2xl bg-red-100 border-2 border-red-400 text-red-900 px-4 py-3.5 font-black text-sm sm:text-base">✋ LE CHEF A PRIS LA MAIN — c'est lui qui donne tous les GO</div>
       ) : (
         <div className="rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3.5 font-black text-sm sm:text-base">🔁 SHOW EN AUTO — enchaînement automatique</div>
       )}
+      <AlertsButton poste={poste} big />
+      {st.reel && <div data-reel className="rounded-2xl bg-red-600 text-white px-4 py-3.5 font-black text-sm sm:text-base">🔴 SHOW RÉEL — départ automatique à <span className="mono">{fmtHM(st.reel.at, tz)}</span>, dans <span className="mono">{fmtHMSS(Math.max(0, Math.ceil((st.reel.at - ne) / 1000)))}</span></div>}
       {st.paused && <div className="rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 px-4 py-3 font-black text-sm">{test && !st.started ? "🧪 SHOW TEST — en attente du GO SHOW" : <>⏸ PAUSE depuis <span data-pause className="mono">{fmtHMSS(pauseSec(st, now))}</span> — les heures se décalent</>}</div>}
       {msg && <p className={`text-sm font-bold ${msg.kind === "ok" ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
 
@@ -248,7 +254,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
           <h3 className="text-[clamp(26px,5vw,40px)] font-black leading-tight mt-3 [overflow-wrap:anywhere]">{go.title}</h3>
           <p className="text-sm sm:text-base text-[var(--muted)] mt-2 [overflow-wrap:anywhere]">{go.note ? `${go.note} · ` : ""}Poste : {poste} · {go.owner}</p>
           {lead(go) && !goLaunched && !myGo && <p data-lanceur className="mt-3 inline-block rounded-full bg-cyan-600 text-white px-3 py-1.5 text-sm font-black">{lead(go) === poste ? "🎯 C'est toi qui donnes le GO de ce top" : `🎯 GO donné par ${lead(go)}`}</p>}
-          {go.chain && !goLaunched && <p className="mt-3 inline-block rounded-full bg-violet-600 text-white px-3 py-1.5 text-sm font-black">⚡ Part tout seul dès la fin du top d'avant</p>}
+          {go.chain && st.mode !== "manuel" && !goLaunched && <p className="mt-3 inline-block rounded-full bg-violet-600 text-white px-3 py-1.5 text-sm font-black">⚡ Part tout seul dès la fin du top d'avant</p>}
           {myGo ? (
             <div data-mongo className="mt-5 text-center rounded-xl bg-[#0b2f3a] text-white border-2 border-emerald-500 p-4">
               <p className="text-lg font-black">{st.hold?.retenu ? "✋ Tu as retenu le top" : "🎯 C'est à toi de lancer"}</p>
@@ -316,7 +322,7 @@ function OperatorBody({ st, now, poste, run, msg, openReq, setOpenReq, leave }: 
                   <div className="min-w-[160px] flex-1">
                     <p className="font-extrabold leading-tight [overflow-wrap:anywhere]">{t.title}</p>
                     <p className="text-xs text-[var(--muted)] mt-1 [overflow-wrap:anywhere]">{t.note ? `${t.note} · ` : ""}{t.owner}</p>
-                    {t.chain && <p className="text-xs mt-1 font-black text-violet-700">⚡ Part tout seul dès la fin du top d'avant</p>}
+                    {t.chain && st.mode !== "manuel" && <p className="text-xs mt-1 font-black text-violet-700">⚡ Part tout seul dès la fin du top d'avant</p>}
                     {lead(t) && <p className="text-xs mt-1 font-black text-cyan-600">🎯 {lead(t) === poste ? "C'est toi qui donnes le GO" : `GO donné par ${lead(t)}`}</p>}
                     <p className="text-xs mt-1 text-[var(--muted)]">Standby : {standbyOk(t) ? "✅ donné" : "⏳ en attente"}</p>
                   </div>

@@ -22,6 +22,8 @@ export type ShowState = {
   seek: { at: number; pos: number } | null;
   current: { topId: string; title: string; at: number; endAt: number; deadAt: number | null; need: string[]; fin: Record<string, { at: number; by: string }> } | null;
   ends: { id: string; by: string; title: string; at: number; endAt: number | null; done: { at: number; by: string } | null; suite: string | null; auto: string | null }[];
+  alerts?: { key: string; title: string; body: string }[];
+  reel: { at: number; title: string } | null; reelMiss: number | null;
   started: boolean; go: { topId: string; title: string; at: number } | null;
   lastSync: { at: number } | null; chefConnected: boolean;
   tops: Top[]; delays: Delay[];
